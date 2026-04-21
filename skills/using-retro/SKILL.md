@@ -66,9 +66,9 @@ After `->` the parser expects **exactly one of**:
 
 `-> name` (lowercase, no parens) is rejected with an explanatory error. Either capitalize (`-> Name`) or add parens (`-> name(args)`).
 
-## 6. Visual companion
+## 6. Visual companion (experimental)
 
-`retro viz <file>` launches a live dashboard at `localhost:5555` with the crystal shape (one ring per filled level), architecture graph, and live validation feedback. Useful while authoring; run it in the background.
+`retro viz <file>` launches a live dashboard at `localhost:5555` with the crystal shape (one ring per filled level), architecture graph, and live validation feedback. Useful while authoring; run it in the background. **Marked experimental** — works for the four core blocks but doesn't yet render `@header`, `@extension` declarations, or unknown extension blocks. A dedicated polish session is deferred to v0.3+. Don't pitch it as a finished product to users — frame it as a preview.
 
 ## 7. Multi-file `@impl` and the DAG boundary
 
@@ -102,7 +102,7 @@ Canonical demo: `examples/stellar-supply-chain.retro` (logistics.stellar with `@
 | `retro validate <file>` | Structural + semantic check |
 | `retro validate --structural-only <file>` | Structural only (no LLM) |
 | `retro emit <file> --out <dir>` | Extract `@impl` into real project files |
-| `retro viz <file>` | Live visual companion at `localhost:5555` |
+| `retro viz <file>` | Live visual companion at `localhost:5555` *(experimental)* |
 | `retro delta <file>` | Show change history (`@delta` annotations) |
 | `retro versions <file>` | Show dormant `@version` alternatives with reasons |
 

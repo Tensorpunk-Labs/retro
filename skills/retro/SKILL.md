@@ -74,7 +74,7 @@ Ask this question. Then STOP. Do not write another word. Do not start Stage 2. D
 
 > "I'll build this backwards — starting from what must be true, then working down to code. I'll validate between each level.
 >
-> Want to watch this being built in a live dashboard? I can launch a visual companion that shows a crystal shape evolving as we fill each level, plus an architecture graph of your system. (Opens in your browser)"
+> Want to watch this being built in a live dashboard? I can launch a visual companion (experimental — shows the four core blocks as a crystal shape evolving and an architecture graph) in your browser."
 
 **If the user says yes:** Launch the viz server FIRST, confirm it's running, THEN proceed.
 ```bash
