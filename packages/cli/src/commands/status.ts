@@ -71,6 +71,7 @@ export function statusCommand(): Command {
           fileCount: i.files.length,
         })),
         extensions: sys.extensions.map(e => ({ name: e.name, version: e.version })),
+        imports: sys.imports.map(i => ({ alias: i.alias, path: i.path })),
         unknownBlocks: sys.unknown.map(u => u.name),
         structural: { errors: errors.length, warnings: warnings.length },
       }));

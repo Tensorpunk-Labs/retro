@@ -1,7 +1,7 @@
 import { Lexer } from './lexer.js';
 import {
   Token, TokenType, ParseResult, ParseError, RetroProgram,
-  SystemDeclaration, HeaderBlock, ExtensionDeclaration, UnknownBlock,
+  SystemDeclaration, HeaderBlock, ExtensionDeclaration, ImportDeclaration, UnknownBlock,
   FutureBlock, Guarantee, Behavior,
   ShapeBlock, ModuleDeclaration, VersionBlock,
   FlowBlock, Transition, ChainStep,
@@ -12,7 +12,7 @@ import {
 
 // Reserved block names handled by first-class parse paths. Anything else
 // is treated as a Tier-1 UnknownBlock passthrough.
-const RESERVED_BLOCKS = new Set(['header', 'future', 'shape', 'flow', 'impl', 'extension']);
+const RESERVED_BLOCKS = new Set(['header', 'future', 'shape', 'flow', 'impl', 'extension', 'import']);
 
 export function parse(source: string): ParseResult {
   const parser = new Parser(source);
@@ -193,6 +193,7 @@ export class Parser {
       flow: null,
       impls: [],
       extensions: [],
+      imports: [],
       unknown: [],
       location,
     };
@@ -206,6 +207,10 @@ export class Parser {
           this.advance(); // header
           this.skipNewlines();
           system.header = this.parseHeaderBlock();
+        } else if (nextTok.value === 'import') {
+          this.advance(); // @
+          this.advance(); // import
+          system.imports.push(this.parseImportDeclaration());
         } else if (nextTok.value === 'extension') {
           this.advance(); // @
           this.advance(); // extension
@@ -254,6 +259,24 @@ export class Parser {
 
     this.expect(TokenType.RightBrace);
     return { type: 'HeaderBlock', properties, annotations, location };
+  }
+
+  // ── @import ────────────────────────────────────────────
+
+  private parseImportDeclaration(): ImportDeclaration {
+    const location = this.loc();
+    // Already consumed @import. Syntax:
+    //   @import "./relative/path.retro" as Alias
+    const pathTok = this.expect(TokenType.String);
+    this.skipNewlines();
+    this.expectIdent('as');
+    const aliasTok = this.expect(TokenType.Identifier);
+    return {
+      type: 'ImportDeclaration',
+      path: pathTok.value,
+      alias: aliasTok.value,
+      location,
+    };
   }
 
   // ── @extension ─────────────────────────────────────────

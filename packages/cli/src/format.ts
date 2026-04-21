@@ -28,6 +28,7 @@ export function formatValidationResults(results: ValidationResult[]): string {
     const location = r.level ? ` ${r.level}${r.target ? ':' + r.target : ''}` : '';
     lines.push(`${prefix}${location}`);
     lines.push(`  ${r.message}`);
+    if (r.file) lines.push(chalk.dim(`  in ${r.file}`));
     if (r.line) lines.push(chalk.dim(`  line ${r.line}`));
     lines.push('');
   }
@@ -43,6 +44,7 @@ export interface StatusInfo {
   flow: { complete: boolean; transitions: number };
   impls: { target: string; hasCode: boolean; fileCount: number }[];
   extensions: { name: string; version: string }[];
+  imports: { alias: string; path: string }[];
   unknownBlocks: string[];
   structural: { errors: number; warnings: number };
 }
@@ -73,6 +75,14 @@ export function formatStatus(status: StatusInfo): string {
         ? `${impl.fileCount} file${impl.fileCount !== 1 ? 's' : ''}`
         : impl.hasCode ? 'has code' : 'empty';
       lines.push(`  ${check(impl.hasCode)} @impl(${impl.target})  ${implLabel}`);
+    }
+  }
+
+  if (status.imports.length > 0) {
+    lines.push('');
+    lines.push(chalk.bold('  imports'));
+    for (const imp of status.imports) {
+      lines.push(`     ${chalk.cyan('\u2192')} ${imp.alias} ${chalk.dim('= ' + imp.path)}`);
     }
   }
 

@@ -152,9 +152,13 @@ export function validateStructural(program: RetroProgram): ValidationResult[] {
     }
   }
 
-  // S002: Every @flow transition must reference modules declared in @shape
+  // S002: Every @flow transition must reference modules declared in @shape.
+  // Cross-file references (Alias.Thing where Alias is a declared @import)
+  // are NOT this rule's concern — they're checked by validateLinked's
+  // S018/S019 with full visibility into the imported file's surface.
   if (sys.flow && sys.shape) {
-    checkFlowReferences(sys.flow, sys.shape.modules, results);
+    const importAliases = new Set(sys.imports.map(i => i.alias));
+    checkFlowReferences(sys.flow, sys.shape.modules, importAliases, results);
   }
 
   // S003: @flow events must match accepts/emits from @shape modules
@@ -224,14 +228,21 @@ function checkVersionRules(mod: ModuleDeclaration, results: ValidationResult[]):
   }
 }
 
-function checkFlowReferences(flow: FlowBlock, modules: ModuleDeclaration[], results: ValidationResult[]): void {
+function checkFlowReferences(
+  flow: FlowBlock,
+  modules: ModuleDeclaration[],
+  importAliases: Set<string>,
+  results: ValidationResult[]
+): void {
   const moduleNames = new Set(modules.map(m => m.name));
 
   for (const transition of flow.transitions) {
     for (const step of transition.chain) {
-      // Extract module references from chain step args (e.g., "Canvas.state, event")
       const refs = extractModuleRefs(step.args);
       for (const ref of refs) {
+        // Skip references whose prefix is a declared @import alias —
+        // validateLinked owns those (S018/S019).
+        if (importAliases.has(ref)) continue;
         if (!moduleNames.has(ref)) {
           results.push({
             code: 'S002',

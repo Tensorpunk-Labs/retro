@@ -120,6 +120,23 @@ Mixing these within a single `@impl` isn't supported — pick one shape per targ
 
 No nested objects inside `@header` — keep it flat. Unknown fields are tolerated.
 
+## `@import` declarations (v0.3)
+
+```retro
+system Main {
+  @import "./auth.retro" as Auth
+  @import "../shared/logging.retro" as Log
+  ...
+}
+```
+
+- Path is a string literal, resolved relative to the importing file.
+- `as Alias` is required.
+- Cross-file references take the form `Alias.Name` — resolves to a guarantee, behavior, or module in the imported file.
+- Cycle detection (`L003`), missing files (`L001`), parse errors in imports (`L002`), duplicate aliases (`L004`) are all reported by the loader.
+
+Full reference: [`docs/imports.md`](imports.md).
+
 ## `@extension` declarations
 
 At the top of the system block:

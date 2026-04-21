@@ -1,0 +1,44 @@
+// Auth subsystem — imported by main.retro as Auth.
+
+system Auth {
+  @header {
+    summary: "Authentication subsystem — offline-verifiable session tokens with 7-day window"
+    owner: "platform-team"
+    status: "active"
+    tags: [auth, security]
+  }
+
+  @future {
+    guarantee user_verifiable_offline_n_days {
+      description: "Session tokens validate locally without network for at least N days"
+      constraint: offline_window_days >= 7
+    }
+    guarantee revocation_propagates {
+      description: "A revoked token is rejected within one minute of revocation across all clients"
+      constraint: revocation_lag_seconds <= 60
+    }
+  }
+
+  @shape {
+    module TokenStore {
+      serves: [user_verifiable_offline_n_days]
+      state: encrypted_local
+      accepts: [TokenIssued, TokenRevoked]
+      emits: [TokenStatus]
+    }
+    module RevocationStream {
+      serves: [revocation_propagates]
+      state: pubsub
+      accepts: [RevocationEvent]
+      emits: [TokenRevoked]
+    }
+  }
+
+  @flow {
+    on RevocationEvent from AdminPanel {
+      broadcast(RevocationStream, event)
+        -> TokenRevoked
+        -> persist(TokenStore, revocation)
+    }
+  }
+}

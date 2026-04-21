@@ -1,0 +1,41 @@
+// Top-level system that composes Auth + Billing subsystems via @import.
+// Run from this directory:
+//   retro status main.retro
+//   retro validate --structural-only main.retro
+//   retro emit main.retro --out ./out
+
+system AppMain {
+  @header {
+    summary: "Top-level app composing Auth + Billing — minimal demo of v0.3 multi-.retro composition"
+    owner: "platform-team"
+    status: "active"
+    tags: [composition, demo]
+  }
+
+  @import "./auth.retro" as Auth
+  @import "./billing.retro" as Billing
+
+  @future {
+    guarantee end_to_end_session_works {
+      description: "User signs in, performs a billable action, gets billed exactly once"
+      constraint: duplicate_charge_rate = 0
+    }
+  }
+
+  @shape {
+    module RequestHandler {
+      serves: [end_to_end_session_works]
+      state: stateless
+      accepts: [HttpRequest]
+      emits: [HttpResponse]
+    }
+  }
+
+  @flow {
+    on HttpRequest from Client {
+      verify(Auth.TokenStore, session)
+        -> meter(Billing.UsageMeter, usage)
+        -> respond(RequestHandler, result)
+    }
+  }
+}

@@ -20,6 +20,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@retro/loader':
+        specifier: workspace:*
+        version: link:../loader
       '@retro/parser':
         specifier: workspace:*
         version: link:../parser
@@ -37,6 +40,16 @@ importers:
         specifier: ^5.5.0
         version: 5.9.3
 
+  packages/loader:
+    dependencies:
+      '@retro/parser':
+        specifier: workspace:*
+        version: link:../parser
+    devDependencies:
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+
   packages/parser:
     devDependencies:
       typescript:
@@ -45,6 +58,9 @@ importers:
 
   packages/validator:
     dependencies:
+      '@retro/loader':
+        specifier: workspace:*
+        version: link:../loader
       '@retro/parser':
         specifier: workspace:*
         version: link:../parser

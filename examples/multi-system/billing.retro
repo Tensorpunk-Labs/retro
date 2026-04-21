@@ -1,0 +1,26 @@
+// Billing subsystem — imported by main.retro as Billing.
+
+system Billing {
+  @header {
+    summary: "Billing subsystem — usage metering, invoicing, dunning"
+    owner: "platform-team"
+    status: "active"
+    tags: [billing, payments]
+  }
+
+  @future {
+    guarantee no_overcharge {
+      description: "A user is never billed for usage they did not incur"
+      constraint: usage_attribution = exact
+    }
+  }
+
+  @shape {
+    module UsageMeter {
+      serves: [no_overcharge]
+      state: append_only_log
+      accepts: [UsageEvent]
+      emits: [UsageRollup]
+    }
+  }
+}

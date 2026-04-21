@@ -65,7 +65,19 @@ export interface SystemDeclaration {
   flow: FlowBlock | null;
   impls: ImplBlock[];
   extensions: ExtensionDeclaration[];
+  imports: ImportDeclaration[];
   unknown: UnknownBlock[];
+  location: Location;
+}
+
+// @import "path" as Alias — pulls another .retro file into this system's
+// namespace under the given alias. Cross-file references take the form
+// `Alias.Thing` and resolve against the imported program's exported
+// surface (its @future guarantees and @shape modules).
+export interface ImportDeclaration {
+  type: 'ImportDeclaration';
+  path: string;
+  alias: string;
   location: Location;
 }
 

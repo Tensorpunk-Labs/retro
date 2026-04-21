@@ -7,6 +7,12 @@ export interface ValidationResult {
   level?: string;
   target?: string;
   line?: number;
+  /**
+   * For linked-program validation: which loaded module produced this
+   * result. Absent for single-file validation. Set to '<root>' for the
+   * entry-point file when validating a LinkedProgram.
+   */
+  file?: string;
 }
 
 export interface SemanticCheckPair {

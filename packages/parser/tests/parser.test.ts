@@ -587,6 +587,100 @@ system MyApp {
     });
   });
 
+  describe('@import (v0.3 multi-.retro composition)', () => {
+    it('parses a single @import declaration with alias', () => {
+      const source = `
+system MyApp {
+  @import "./auth.retro" as Auth
+  @future {
+    guarantee works { description: "ok" }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.program.system.imports).toHaveLength(1);
+      expect(result.program.system.imports[0].path).toBe('./auth.retro');
+      expect(result.program.system.imports[0].alias).toBe('Auth');
+    });
+
+    it('parses multiple @import declarations preserving order', () => {
+      const source = `
+system MyApp {
+  @import "./auth.retro" as Auth
+  @import "./billing.retro" as Billing
+  @import "../shared/logging.retro" as Log
+  @future {
+    guarantee works { description: "ok" }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const imports = result.program.system.imports;
+      expect(imports).toHaveLength(3);
+      expect(imports.map(i => i.alias)).toEqual(['Auth', 'Billing', 'Log']);
+      expect(imports.map(i => i.path)).toEqual([
+        './auth.retro',
+        './billing.retro',
+        '../shared/logging.retro',
+      ]);
+    });
+
+    it('@import with no `as` alias is a parse error', () => {
+      const source = `
+system MyApp {
+  @import "./auth.retro"
+  @future {
+    guarantee works { description: "ok" }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(false);
+    });
+
+    it('@import with non-string path is a parse error', () => {
+      const source = `
+system MyApp {
+  @import bareword as Auth
+  @future {
+    guarantee works { description: "ok" }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(false);
+    });
+
+    it('@import does not interfere with @extension declarations', () => {
+      const source = `
+system MyApp {
+  @import "./auth.retro" as Auth
+  @extension "vendor.thing" version "0.1" {}
+  @future {
+    guarantee works { description: "ok" }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.program.system.imports).toHaveLength(1);
+      expect(result.program.system.extensions).toHaveLength(1);
+    });
+
+    it('absent @imports default to empty array', () => {
+      const source = `
+system MyApp {
+  @future {
+    guarantee works { description: "ok" }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.program.system.imports).toEqual([]);
+    });
+  });
+
   describe('unknown blocks (Tier-1 passthrough)', () => {
     it('accepts an unrecognised @block without erroring', () => {
       const source = `

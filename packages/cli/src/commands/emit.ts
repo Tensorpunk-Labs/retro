@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import chalk from 'chalk';
 import { parse } from '@retro/parser';
+import type { RetroProgram } from '@retro/parser';
+import { loadProgram } from '@retro/loader';
 
 /** Remove common leading whitespace from all lines (like Python textwrap.dedent).
  *  Handles the case where extractRawFromBrace's .trim() already stripped the
@@ -19,86 +21,119 @@ function dedent(text: string): string {
 
 export function emitCommand(): Command {
   return new Command('emit')
-    .description('Extract @impl code into real project files')
+    .description('Extract @impl code into real project files (walks @import graph)')
     .argument('<file>', 'Path to .retro file')
     .requiredOption('--out <dir>', 'Output directory')
     .option('--target <lang>', 'Emit only this target language')
-    .action((file: string, opts: { out: string; target?: string }) => {
-      let source: string;
-      try {
-        source = readFileSync(file, 'utf-8');
-      } catch {
-        console.error(chalk.red(`Cannot read file: ${file}`));
-        process.exit(1);
+    .option('--no-imports', 'Emit only the named file, ignore @import graph')
+    .action((file: string, opts: { out: string; target?: string; imports?: boolean }) => {
+      const useImports = opts.imports !== false;
+      const outDir = path.resolve(opts.out);
+      mkdirSync(outDir, { recursive: true });
+
+      // Collect every program we should emit from. Single-file path bypasses
+      // the loader; linked path walks the import graph and emits per-system.
+      const programs: { program: RetroProgram; sourcePath: string }[] = [];
+      if (useImports) {
+        const loaded = loadProgram(file);
+        if (!loaded.ok) {
+          console.error(chalk.red('LOAD ERROR:'));
+          for (const err of loaded.errors) {
+            console.error(chalk.red(`  [${err.code}] ${err.message}`));
+          }
+          process.exit(1);
+        }
+        for (const [p, prog] of loaded.program.modulesByPath) {
+          programs.push({ program: prog, sourcePath: p });
+        }
+      } else {
+        let source: string;
+        try {
+          source = readFileSync(file, 'utf-8');
+        } catch {
+          console.error(chalk.red(`Cannot read file: ${file}`));
+          process.exit(1);
+        }
+        const result = parse(source);
+        if (!result.ok) {
+          console.error(chalk.red('PARSE ERROR'));
+          process.exit(1);
+        }
+        programs.push({ program: result.program, sourcePath: path.resolve(file) });
       }
 
-      const result = parse(source);
-      if (!result.ok) {
-        console.error(chalk.red('PARSE ERROR'));
-        process.exit(1);
+      let totalEmitted = 0;
+      for (const { program, sourcePath } of programs) {
+        const emitted = emitProgram(program, outDir, opts.target);
+        totalEmitted += emitted;
+        if (programs.length > 1 && emitted === 0) {
+          console.log(chalk.dim(`  (no @impl in ${path.basename(sourcePath)})`));
+        }
       }
 
-      const impls = result.program.system.impls.filter(
-        i => !opts.target || i.target === opts.target
-      );
-
-      if (impls.length === 0) {
+      if (totalEmitted === 0) {
         console.log(chalk.yellow('No @impl blocks found' + (opts.target ? ` for target '${opts.target}'` : '')));
         return;
       }
 
-      const outDir = path.resolve(opts.out);
-      mkdirSync(outDir, { recursive: true });
-
-      const systemName = result.program.system.name.toLowerCase();
-      const extensions: Record<string, string> = {
-        typescript: 'ts',
-        javascript: 'js',
-        python: 'py',
-        cpp: 'cpp',
-        rust: 'rs',
-        go: 'go',
-      };
-
-      for (const impl of impls) {
-        // Multi-file mode: impl block contains file declarations
-        if (impl.files.length > 0) {
-          for (const file of impl.files) {
-            const filepath = path.join(outDir, file.path);
-            mkdirSync(path.dirname(filepath), { recursive: true });
-            writeFileSync(filepath, dedent(file.code) + '\n', 'utf-8');
-            console.log(chalk.green(`  ${filepath}`));
-          }
-          continue;
-        }
-
-        // Single-file mode: existing behavior
-        const ext = extensions[impl.target] ?? impl.target;
-        let code = '';
-
-        if (impl.versions.length > 0) {
-          const active = impl.versions.find(v => v.status === 'active');
-          if (active) {
-            code = active.code;
-          } else {
-            console.log(chalk.yellow(`@impl(${impl.target}) has no active version \u2014 skipping`));
-            continue;
-          }
-        } else {
-          code = impl.code;
-        }
-
-        if (!code.trim()) {
-          console.log(chalk.yellow(`@impl(${impl.target}) is empty \u2014 skipping`));
-          continue;
-        }
-
-        const filename = `${systemName}.${ext}`;
-        const filepath = path.join(outDir, filename);
-        writeFileSync(filepath, code + '\n', 'utf-8');
-        console.log(chalk.green(`  ${filepath}`));
-      }
-
-      console.log(chalk.dim(`\nEmitted from ${file}. The .retro file remains the source of truth.`));
+      console.log(chalk.dim(`\nEmitted ${totalEmitted} file${totalEmitted !== 1 ? 's' : ''} from ${file}. The .retro file remains the source of truth.`));
     });
+}
+
+function emitProgram(program: RetroProgram, outDir: string, targetFilter: string | undefined): number {
+  const impls = program.system.impls.filter(
+    i => !targetFilter || i.target === targetFilter
+  );
+  if (impls.length === 0) return 0;
+
+  const systemName = program.system.name.toLowerCase();
+  const extensions: Record<string, string> = {
+    typescript: 'ts',
+    javascript: 'js',
+    python: 'py',
+    cpp: 'cpp',
+    rust: 'rs',
+    go: 'go',
+  };
+
+  let count = 0;
+  for (const impl of impls) {
+    if (impl.files.length > 0) {
+      for (const file of impl.files) {
+        const filepath = path.join(outDir, file.path);
+        mkdirSync(path.dirname(filepath), { recursive: true });
+        writeFileSync(filepath, dedent(file.code) + '\n', 'utf-8');
+        console.log(chalk.green(`  ${filepath}`));
+        count++;
+      }
+      continue;
+    }
+
+    const ext = extensions[impl.target] ?? impl.target;
+    let code = '';
+
+    if (impl.versions.length > 0) {
+      const active = impl.versions.find(v => v.status === 'active');
+      if (active) {
+        code = active.code;
+      } else {
+        console.log(chalk.yellow(`@impl(${impl.target}) has no active version \u2014 skipping`));
+        continue;
+      }
+    } else {
+      code = impl.code;
+    }
+
+    if (!code.trim()) {
+      console.log(chalk.yellow(`@impl(${impl.target}) is empty \u2014 skipping`));
+      continue;
+    }
+
+    const filename = `${systemName}.${ext}`;
+    const filepath = path.join(outDir, filename);
+    writeFileSync(filepath, code + '\n', 'utf-8');
+    console.log(chalk.green(`  ${filepath}`));
+    count++;
+  }
+  return count;
 }

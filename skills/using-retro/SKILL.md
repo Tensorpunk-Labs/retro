@@ -83,7 +83,34 @@ For non-trivial implementations, use multi-file form:
 
 This is the natural boundary between **single-agent design** (`@future` → `@shape` → `@flow`) and **parallel-DAG implementation** (each `file` block is an independent compilation unit a subagent can write). After parallel implementation, a single agent runs `retro validate` to catch drift between independently-written file blocks.
 
-## 8. Extensions — when the user wants domain vocabulary
+## 8. Multi-`.retro` composition (`@import`, v0.3)
+
+When a system is too large for one file or has subsystems with genuinely independent guarantees, split across `.retro` files and compose with `@import`:
+
+```retro
+system Main {
+  @import "./auth.retro" as Auth
+  @import "./billing.retro" as Billing
+  @flow {
+    on Request from Client {
+      verify(Auth.TokenStore, session)
+        -> meter(Billing.UsageMeter, usage)
+    }
+  }
+}
+```
+
+- Path is a string literal, resolved relative to the importing file (Node/Python convention).
+- `as Alias` is **required**.
+- Cross-file references use `Alias.Name` — resolves to guarantees, behaviors, or modules in the imported file.
+- `retro validate <root>` walks the entire import graph by default. Use `--no-imports` to validate one file in isolation.
+- New error codes: `S018` (cross-file guarantee not found), `S019` (cross-file module not found), `L001`-`L005` (loader: missing file, parse error in import, cycle, duplicate alias, invalid alias).
+
+Use `@import` when subsystems have independent guarantees. Use multi-file `@impl` (one system, many `file "path" { ... }` blocks) when the design is one cohesive system but the implementation needs many files. They compose: a typical product is `main.retro` imports several subsystem `.retro` files, each with multi-file `@impl`.
+
+Full reference: `docs/imports.md`. Demo: `examples/multi-system/`.
+
+## 9. Extensions — when the user wants domain vocabulary
 
 If the user wants blocks like `@fleet`, `@primordial`, `@timing`, etc. that aren't core:
 
@@ -93,7 +120,7 @@ If the user wants blocks like `@fleet`, `@primordial`, `@timing`, etc. that aren
 
 Canonical demo: `examples/stellar-supply-chain.retro` (logistics.stellar with `@fleet`, `@jumproute`, `@faction`, `@contract`). Full guide: `docs/extensions.md` and `docs/extensions-handback.md`.
 
-## 9. CLI surface
+## 10. CLI surface
 
 | Command | Purpose |
 |---------|---------|
@@ -106,7 +133,7 @@ Canonical demo: `examples/stellar-supply-chain.retro` (logistics.stellar with `@
 | `retro delta <file>` | Show change history (`@delta` annotations) |
 | `retro versions <file>` | Show dormant `@version` alternatives with reasons |
 
-## 10. The one-line principle
+## 11. The one-line principle
 
 Retro's value is the **constraint propagation between levels**, not any single level in isolation. A `@future` without a `@shape` is just a wishlist. An `@impl` without a `@future` is just code. The validator catching drift is the whole product.
 
