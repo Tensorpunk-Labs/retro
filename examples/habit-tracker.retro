@@ -1,0 +1,735 @@
+// Prompt: habit tracker — daily habits with streak counting, persistence across page refresh, and daily reset
+//
+// Built with /retro skill — retrograde development workflow
+
+system HabitTracker {
+
+  @future {
+    guarantee persistence {
+      description: "All habit data survives page refresh and browser restart"
+      constraint: data_loss = zero
+    }
+    guarantee streak_accuracy {
+      description: "Streak count equals the actual number of consecutive days a habit was completed"
+      constraint: streak_error = 0
+    }
+    guarantee daily_reset {
+      description: "Completion checkboxes reset at midnight local time — new day, fresh state"
+      constraint: reset_trigger = midnight_local
+    }
+    guarantee responsiveness {
+      description: "UI updates within 50ms of user interaction"
+      constraint: render_latency < 50ms
+    }
+    behavior completion {
+      scope: per_habit
+      reversible: true
+    }
+    behavior management {
+      scope: per_habit
+      actions: [add, remove]
+    }
+  }
+
+  @shape {
+    module HabitStore {
+      serves: [persistence]
+      accepts: [ToggleHabit, AddHabit, RemoveHabit, DayBoundary, MidnightTick]
+      emits: [HabitList]
+      @version("localstorage", active) {
+        backend: localStorage
+        format: json
+      }
+      @version("indexeddb", dormant, reason: "overkill for a flat list of habits — revisit if data grows complex") {
+        backend: IndexedDB
+        format: structured
+      }
+    }
+    module StreakEngine {
+      serves: [streak_accuracy]
+      accepts: [HabitList]
+      emits: [StreakData]
+      algorithm: consecutive_day_count
+      dependencies: none
+    }
+    module DayTracker {
+      serves: [daily_reset]
+      accepts: [PageLoad, Timestamp]
+      emits: [DayBoundary, MidnightTick]
+      clock: Date_API
+      trigger: midnight_local
+    }
+    module Renderer {
+      serves: [responsiveness]
+      accepts: [HabitList, StreakData, DayBoundary]
+      emits: [DOMUpdate]
+      @version("vanilla-dom", active) {
+        library: none
+        strategy: direct_manipulation
+      }
+      @version("lit-html", dormant, reason: "adds 7kb dependency for a widget that needs zero reactivity framework") {
+        library: lit_html
+        strategy: template_literals
+      }
+    }
+  }
+
+  @flow {
+    on ToggleHabit from User {
+      save(HabitStore, action)
+        -> HabitList
+        -> calculate(StreakEngine, habits)
+        -> StreakData
+        -> render(Renderer, updated)
+    }
+    on AddHabit from User {
+      save(HabitStore, action)
+        -> HabitList
+        -> render(Renderer, updated)
+    }
+    on RemoveHabit from User {
+      save(HabitStore, action)
+        -> HabitList
+        -> render(Renderer, updated)
+    }
+    on PageLoad from Browser {
+      detect(DayTracker, now)
+        -> DayBoundary
+        -> load(HabitStore, boundary)
+        -> HabitList
+        -> calculate(StreakEngine, habits)
+        -> StreakData
+        -> render(Renderer, initial)
+    }
+    on MidnightTick from DayTracker {
+      reset(HabitStore, newday)
+        -> HabitList
+        -> calculate(StreakEngine, habits)
+        -> StreakData
+        -> render(Renderer, refreshed)
+    }
+  }
+
+  @impl(target: html) {
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Habit Tracker</title>
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+      <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+          --bg: #131418;
+          --surface: #1c1e24;
+          --surface-hover: #22252d;
+          --border: #2a2d36;
+          --accent: #3ecf8e;
+          --accent-dim: rgba(62,207,142,0.12);
+          --accent-hover: #4ddfa0;
+          --text: #e8eaf0;
+          --text-muted: #7a7f8e;
+          --text-faint: #4a4e5c;
+          --danger: #e05c6a;
+          --danger-dim: rgba(224,92,106,0.12);
+          --radius: 10px;
+          --radius-sm: 6px;
+          --shadow: 0 2px 12px rgba(0,0,0,0.4);
+        }
+
+        body {
+          font-family: 'Inter', system-ui, sans-serif;
+          background: var(--bg);
+          color: var(--text);
+          min-height: 100vh;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          padding: 32px 16px 64px;
+        }
+
+        .app {
+          width: 100%;
+          max-width: 560px;
+          display: flex;
+          flex-direction: column;
+          gap: 20px;
+        }
+
+        header {
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          padding-bottom: 4px;
+          border-bottom: 1px solid var(--border);
+        }
+
+        .header-title {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .header-title h1 {
+          font-size: 22px;
+          font-weight: 700;
+          letter-spacing: -0.3px;
+          color: var(--text);
+        }
+
+        .header-title .tagline {
+          font-size: 12px;
+          color: var(--text-muted);
+          font-weight: 400;
+        }
+
+        .header-date {
+          font-size: 13px;
+          color: var(--text-muted);
+          font-weight: 500;
+          padding: 4px 10px;
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: 20px;
+        }
+
+        .add-row {
+          display: flex;
+          gap: 8px;
+        }
+
+        .add-row input {
+          flex: 1;
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: var(--radius-sm);
+          padding: 10px 14px;
+          font-size: 14px;
+          font-family: inherit;
+          color: var(--text);
+          outline: none;
+          transition: border-color 0.15s;
+        }
+
+        .add-row input::placeholder { color: var(--text-faint); }
+
+        .add-row input:focus {
+          border-color: var(--accent);
+          box-shadow: 0 0 0 3px var(--accent-dim);
+        }
+
+        .btn {
+          padding: 10px 18px;
+          border-radius: var(--radius-sm);
+          font-size: 14px;
+          font-weight: 600;
+          font-family: inherit;
+          cursor: pointer;
+          border: none;
+          transition: background 0.15s, transform 0.08s;
+        }
+
+        .btn:active { transform: scale(0.97); }
+
+        .btn-primary {
+          background: var(--accent);
+          color: #0d1a13;
+        }
+
+        .btn-primary:hover { background: var(--accent-hover); }
+
+        .habit-list {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .habit-card {
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: var(--radius);
+          padding: 14px 16px;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          box-shadow: var(--shadow);
+          transition: background 0.15s, border-color 0.15s;
+        }
+
+        .habit-card:hover { background: var(--surface-hover); }
+
+        .habit-card.completed { border-color: rgba(62,207,142,0.3); }
+
+        .habit-checkbox {
+          width: 22px;
+          height: 22px;
+          border-radius: 6px;
+          border: 2px solid var(--border);
+          background: transparent;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          transition: background 0.15s, border-color 0.15s;
+        }
+
+        .habit-checkbox.checked {
+          background: var(--accent);
+          border-color: var(--accent);
+        }
+
+        .habit-checkbox.checked::after {
+          content: '';
+          width: 5px;
+          height: 9px;
+          border: 2px solid #0d1a13;
+          border-top: none;
+          border-left: none;
+          transform: rotate(45deg) translateY(-1px);
+          display: block;
+        }
+
+        .habit-info {
+          flex: 1;
+          min-width: 0;
+        }
+
+        .habit-name {
+          font-size: 14px;
+          font-weight: 500;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          transition: color 0.15s;
+        }
+
+        .habit-card.completed .habit-name {
+          color: var(--text-muted);
+          text-decoration: line-through;
+          text-decoration-color: var(--text-faint);
+        }
+
+        .habit-streak {
+          font-size: 12px;
+          color: var(--text-muted);
+          margin-top: 2px;
+        }
+
+        .streak-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          padding: 2px 8px;
+          border-radius: 20px;
+          font-size: 12px;
+          font-weight: 600;
+          background: var(--accent-dim);
+          color: var(--accent);
+          flex-shrink: 0;
+        }
+
+        .streak-badge.zero {
+          background: transparent;
+          color: var(--text-faint);
+        }
+
+        .btn-delete {
+          background: transparent;
+          border: 1px solid transparent;
+          border-radius: var(--radius-sm);
+          color: var(--text-faint);
+          font-size: 16px;
+          width: 28px;
+          height: 28px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: background 0.15s, color 0.15s, border-color 0.15s;
+          font-family: inherit;
+        }
+
+        .btn-delete:hover {
+          background: var(--danger-dim);
+          color: var(--danger);
+          border-color: rgba(224,92,106,0.2);
+        }
+
+        .empty-state {
+          text-align: center;
+          padding: 48px 24px;
+          color: var(--text-faint);
+          border: 1px dashed var(--border);
+          border-radius: var(--radius);
+        }
+
+        .empty-state .icon { font-size: 32px; margin-bottom: 12px; }
+        .empty-state p { font-size: 14px; line-height: 1.5; }
+
+        .stats-bar {
+          display: flex;
+          gap: 1px;
+          background: var(--border);
+          border-radius: var(--radius);
+          overflow: hidden;
+          border: 1px solid var(--border);
+        }
+
+        .stat {
+          flex: 1;
+          background: var(--surface);
+          padding: 14px 12px;
+          text-align: center;
+        }
+
+        .stat-value {
+          font-size: 22px;
+          font-weight: 700;
+          color: var(--text);
+          line-height: 1;
+        }
+
+        .stat-label {
+          font-size: 11px;
+          color: var(--text-muted);
+          margin-top: 4px;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+          font-weight: 500;
+        }
+
+        .midnight-notice {
+          display: none;
+          background: var(--accent-dim);
+          border: 1px solid rgba(62,207,142,0.25);
+          border-radius: var(--radius-sm);
+          padding: 10px 14px;
+          font-size: 13px;
+          color: var(--accent);
+          text-align: center;
+        }
+
+        .midnight-notice.show { display: block; }
+
+        @media (max-width: 400px) {
+          .stats-bar { flex-direction: column; gap: 0; }
+          .stat { padding: 10px; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="app">
+        <header>
+          <div class="header-title">
+            <h1>Habit Tracker</h1>
+            <span class="tagline">Daily habits, honest streaks</span>
+          </div>
+          <span class="header-date" id="today-label"></span>
+        </header>
+
+        <div class="add-row">
+          <input type="text" id="habit-input" placeholder="New habit... (e.g. Read 20 pages)" maxlength="80" />
+          <button class="btn btn-primary" id="add-btn">Add</button>
+        </div>
+
+        <div class="midnight-notice" id="midnight-notice">
+          Day rolled over — fresh start!
+        </div>
+
+        <div class="habit-list" id="habit-list"></div>
+
+        <div class="stats-bar" id="stats-bar">
+          <div class="stat">
+            <div class="stat-value" id="stat-total">0</div>
+            <div class="stat-label">Total</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="stat-done">0</div>
+            <div class="stat-label">Done Today</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="stat-streak">0</div>
+            <div class="stat-label">Best Streak</div>
+          </div>
+        </div>
+      </div>
+
+      <script>
+        // === HabitStore ===
+        const STORE_KEY = 'habittracker_v1';
+        const META_KEY  = 'habittracker_meta_v1';
+
+        function loadHabits() {
+          try {
+            return JSON.parse(localStorage.getItem(STORE_KEY)) || [];
+          } catch (e) {
+            return [];
+          }
+        }
+
+        function saveHabits(habits) {
+          localStorage.setItem(STORE_KEY, JSON.stringify(habits));
+        }
+
+        function loadMeta() {
+          try {
+            return JSON.parse(localStorage.getItem(META_KEY)) || {};
+          } catch (e) {
+            return {};
+          }
+        }
+
+        function saveMeta(meta) {
+          localStorage.setItem(META_KEY, JSON.stringify(meta));
+        }
+
+        function todayStr() {
+          const d = new Date();
+          return d.getFullYear() + '-' +
+            String(d.getMonth() + 1).padStart(2, '0') + '-' +
+            String(d.getDate()).padStart(2, '0');
+        }
+
+        function addHabit(name) {
+          const habits = loadHabits();
+          habits.push({
+            id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2),
+            name: name.trim(),
+            completionLog: {},
+            createdAt: new Date().toISOString()
+          });
+          saveHabits(habits);
+          return habits;
+        }
+
+        function removeHabit(id) {
+          const habits = loadHabits().filter(h => h.id !== id);
+          saveHabits(habits);
+          return habits;
+        }
+
+        function toggleHabit(id) {
+          const habits = loadHabits();
+          const today = todayStr();
+          const habit = habits.find(h => h.id === id);
+          if (habit) {
+            habit.completionLog[today] = !habit.completionLog[today];
+          }
+          saveHabits(habits);
+          return habits;
+        }
+
+        function applyDayBoundary(habits) {
+          return habits;
+        }
+
+        // === StreakEngine ===
+        function calcStreak(habit) {
+          const log = habit.completionLog || {};
+          let streak = 0;
+          const d = new Date();
+          d.setDate(d.getDate() - 1);
+          while (true) {
+            const key = d.getFullYear() + '-' +
+              String(d.getMonth() + 1).padStart(2, '0') + '-' +
+              String(d.getDate()).padStart(2, '0');
+            if (log[key]) {
+              streak++;
+              d.setDate(d.getDate() - 1);
+            } else {
+              break;
+            }
+          }
+          return streak;
+        }
+
+        function calcAllStreaks(habits) {
+          const streakData = {};
+          for (const h of habits) {
+            streakData[h.id] = calcStreak(h);
+          }
+          return streakData;
+        }
+
+        // === DayTracker ===
+        function detectDayBoundary() {
+          const meta = loadMeta();
+          const today = todayStr();
+          const changed = meta.lastActiveDate && meta.lastActiveDate !== today;
+          meta.lastActiveDate = today;
+          saveMeta(meta);
+          return { today, dayChanged: !!changed };
+        }
+
+        function scheduleMidnightTick(callback) {
+          const now = new Date();
+          const next = new Date(now);
+          next.setDate(now.getDate() + 1);
+          next.setHours(0, 0, 1, 0);
+          const ms = next - now;
+          setTimeout(() => {
+            callback();
+            scheduleMidnightTick(callback);
+          }, ms);
+        }
+
+        // === Renderer ===
+        function formatDate(dateStr) {
+          const [y, m, d] = dateStr.split('-').map(Number);
+          const date = new Date(y, m - 1, d);
+          return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+        }
+
+        function renderApp(habits, streakData, today) {
+          const list = document.getElementById('habit-list');
+          const statTotal = document.getElementById('stat-total');
+          const statDone  = document.getElementById('stat-done');
+          const statStreak = document.getElementById('stat-streak');
+
+          list.innerHTML = '';
+
+          if (habits.length === 0) {
+            list.innerHTML = '<div class="empty-state"><div class="icon">+</div><p>No habits yet.<br>Add one above to get started.</p></div>';
+          } else {
+            let completedToday = 0;
+            let maxStreak = 0;
+
+            for (const habit of habits) {
+              const isDone = !!(habit.completionLog && habit.completionLog[today]);
+              const streak = streakData[habit.id] || 0;
+              if (isDone) completedToday++;
+              if (streak > maxStreak) maxStreak = streak;
+
+              const card = document.createElement('div');
+              card.className = 'habit-card' + (isDone ? ' completed' : '');
+              card.dataset.id = habit.id;
+
+              const checkbox = document.createElement('div');
+              checkbox.className = 'habit-checkbox' + (isDone ? ' checked' : '');
+              checkbox.setAttribute('role', 'checkbox');
+              checkbox.setAttribute('aria-checked', String(isDone));
+              checkbox.setAttribute('tabindex', '0');
+
+              const info = document.createElement('div');
+              info.className = 'habit-info';
+
+              const nameEl = document.createElement('div');
+              nameEl.className = 'habit-name';
+              nameEl.textContent = habit.name;
+
+              info.appendChild(nameEl);
+
+              const badge = document.createElement('div');
+              badge.className = 'streak-badge' + (streak === 0 ? ' zero' : '');
+              badge.textContent = streak === 0 ? 'No streak' : ('🔥 ' + streak + (streak === 1 ? ' day' : ' days'));
+
+              const delBtn = document.createElement('button');
+              delBtn.className = 'btn-delete';
+              delBtn.innerHTML = '&times;';
+              delBtn.setAttribute('aria-label', 'Delete habit');
+              delBtn.dataset.id = habit.id;
+
+              card.appendChild(checkbox);
+              card.appendChild(info);
+              card.appendChild(badge);
+              card.appendChild(delBtn);
+              list.appendChild(card);
+            }
+
+            statTotal.textContent  = habits.length;
+            statDone.textContent   = completedToday;
+            statStreak.textContent = maxStreak;
+            return;
+          }
+
+          statTotal.textContent  = 0;
+          statDone.textContent   = 0;
+          statStreak.textContent = 0;
+        }
+
+        // === App Bootstrap ===
+        function fullRender() {
+          const today = todayStr();
+          const habits = loadHabits();
+          const streakData = calcAllStreaks(habits);
+          document.getElementById('today-label').textContent = formatDate(today);
+          renderApp(habits, streakData, today);
+        }
+
+        // PageLoad flow
+        (function init() {
+          const boundary = detectDayBoundary();
+
+          if (boundary.dayChanged) {
+            document.getElementById('midnight-notice').classList.add('show');
+            setTimeout(() => {
+              document.getElementById('midnight-notice').classList.remove('show');
+            }, 4000);
+          }
+
+          fullRender();
+
+          scheduleMidnightTick(function onMidnight() {
+            detectDayBoundary();
+            fullRender();
+            const notice = document.getElementById('midnight-notice');
+            notice.classList.add('show');
+            setTimeout(() => notice.classList.remove('show'), 4000);
+          });
+        })();
+
+        // AddHabit flow
+        document.getElementById('add-btn').addEventListener('click', function() {
+          const input = document.getElementById('habit-input');
+          const name = input.value.trim();
+          if (!name) { input.focus(); return; }
+          addHabit(name);
+          input.value = '';
+          input.focus();
+          fullRender();
+        });
+
+        document.getElementById('habit-input').addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') document.getElementById('add-btn').click();
+        });
+
+        // ToggleHabit + RemoveHabit flow (event delegation)
+        document.getElementById('habit-list').addEventListener('click', function(e) {
+          const card = e.target.closest('.habit-card');
+          if (!card) return;
+          const id = card.dataset.id;
+
+          if (e.target.closest('.btn-delete')) {
+            removeHabit(id);
+            fullRender();
+            return;
+          }
+
+          if (e.target.closest('.habit-checkbox')) {
+            toggleHabit(id);
+            fullRender();
+            return;
+          }
+        });
+
+        document.getElementById('habit-list').addEventListener('keydown', function(e) {
+          if (e.key === ' ' || e.key === 'Enter') {
+            const checkbox = e.target.closest('.habit-checkbox');
+            if (checkbox) {
+              e.preventDefault();
+              const card = checkbox.closest('.habit-card');
+              if (card) { toggleHabit(card.dataset.id); fullRender(); }
+            }
+          }
+        });
+      </script>
+    </body>
+    </html>
+  }
+}

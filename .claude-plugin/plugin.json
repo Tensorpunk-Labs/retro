@@ -1,0 +1,20 @@
+{
+  "name": "retro",
+  "description": "Retrograde programming language — build software backwards from guarantees to code",
+  "version": "2.0.0",
+  "author": {
+    "name": "Tensorpunk Labs",
+    "email": "jordan@tensorpunk.com",
+    "url": "https://tensorpunk.com"
+  },
+  "contributors": [
+    {
+      "name": "the developer Davis",
+      "email": "jordan@tensorpunk.com",
+      "url": "https://github.com/Tensorpunk"
+    }
+  ],
+  "homepage": "https://retrolang.dev",
+  "repository": "https://github.com/Tensorpunk-Labs/retro",
+  "license": "Apache-2.0"
+}

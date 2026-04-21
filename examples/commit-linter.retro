@@ -1,0 +1,278 @@
+// Prompt: git commit message linter — parses conventional commits, enforces rules, outputs formatted results
+//
+// Built with /retro skill — retrograde development workflow
+
+system CommitLinter {
+
+  @future {
+    guarantee parse_accuracy {
+      description: "Every valid conventional commit message parses into type, scope, breaking flag, and description"
+      constraint: parse_error_rate = 0
+    }
+    guarantee rule_enforcement {
+      description: "Every rule violation is detected — no silent passes on bad messages"
+      constraint: false_negative_rate = 0
+    }
+    guarantee zero_false_positives {
+      description: "A correctly formatted conventional commit message always passes"
+      constraint: false_positive_rate = 0
+    }
+    guarantee actionable_output {
+      description: "Every violation includes the rule name, what went wrong, and a suggested fix"
+      constraint: suggestion_coverage = 100_percent
+    }
+    behavior lint {
+      scope: per_message
+      input: stdin_or_argument
+      output: structured_report
+    }
+  }
+
+  @shape {
+    module Parser {
+      serves: [parse_accuracy]
+      accepts: [RawMessage, LintRequest]
+      emits: [ParsedCommit]
+      format: conventional_commits_1_0
+      fields: [type, scope, breaking, description, body, footer]
+    }
+    module RulesEngine {
+      serves: [rule_enforcement, zero_false_positives]
+      accepts: [ParsedCommit]
+      emits: [LintResult]
+      @version("builtin-rules", active) {
+        rules: [type_enum, scope_optional, subject_max_length, subject_no_period, body_line_length, breaking_format]
+        extensible: false
+      }
+      @version("configurable-rules", dormant, reason: "YAGNI — builtin rules cover conventional commits spec, add config file support when users request it") {
+        rules: loaded_from_config
+        config_format: json
+      }
+    }
+    module Formatter {
+      serves: [actionable_output]
+      accepts: [LintResult]
+      emits: [FormattedReport]
+      @version("terminal", active) {
+        output: colored_terminal
+        library: chalk_or_ansi
+      }
+      @version("json", dormant, reason: "useful for CI pipelines but terminal output is the primary use case — add when CI integration is requested") {
+        output: json_structured
+      }
+    }
+  }
+
+  @flow {
+    on LintRequest from CLI {
+      parse(Parser, message)
+        -> ParsedCommit
+        -> check(RulesEngine, commit)
+        -> LintResult
+        -> format(Formatter, result)
+    }
+  }
+
+  @impl(target: javascript) {
+    #!/usr/bin/env node
+
+    // ── Parser Module ───────────────────────────────────────
+    // serves: [parse_accuracy]
+    // Conventional Commits 1.0: type(scope)!: description
+
+    function parseCommit(raw) {
+      const lines = raw.trim().split('\n');
+      const header = lines[0] || '';
+
+      // Match: type(scope)!: description
+      const match = header.match(/^(\w+)(?:\(([^)]*)\))?(!)?\s*:\s*(.+)$/);
+
+      if (!match) {
+        return {
+          valid: false,
+          raw: header,
+          type: null,
+          scope: null,
+          breaking: false,
+          description: null,
+          body: null,
+          footer: null,
+          error: 'Header does not match conventional commit format: type(scope): description'
+        };
+      }
+
+      const [, type, scope, bang, description] = match;
+      const bodyLines = [];
+      const footerLines = [];
+      let inFooter = false;
+
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i];
+        // Footer starts with "token: value" or "token #value" or "BREAKING CHANGE:"
+        if (!inFooter && (line.match(/^[\w-]+\s*:\s/) || line.match(/^[\w-]+\s+#/) || line.startsWith('BREAKING CHANGE:'))) {
+          inFooter = true;
+        }
+        if (inFooter) {
+          footerLines.push(line);
+        } else {
+          bodyLines.push(line);
+        }
+      }
+
+      return {
+        valid: true,
+        raw: header,
+        type,
+        scope: scope || null,
+        breaking: bang === '!' || footerLines.some(l => l.startsWith('BREAKING CHANGE:')),
+        description,
+        body: bodyLines.join('\n').trim() || null,
+        footer: footerLines.join('\n').trim() || null
+      };
+    }
+
+    // ── RulesEngine Module ──────────────────────────────────
+    // serves: [rule_enforcement, zero_false_positives]
+
+    const VALID_TYPES = ['feat', 'fix', 'docs', 'style', 'refactor', 'perf', 'test', 'build', 'ci', 'chore', 'revert'];
+    const SUBJECT_MAX = 72;
+    const BODY_LINE_MAX = 100;
+
+    const rules = [
+      {
+        name: 'header-format',
+        check: (parsed) => {
+          if (!parsed.valid) return { pass: false, message: parsed.error, suggestion: 'Use format: type(scope): description — e.g., feat(auth): add login' };
+          return { pass: true };
+        }
+      },
+      {
+        name: 'type-enum',
+        check: (parsed) => {
+          if (!parsed.valid) return { pass: true }; // header-format covers this
+          if (!VALID_TYPES.includes(parsed.type)) {
+            return { pass: false, message: `Invalid type '${parsed.type}'`, suggestion: `Use one of: ${VALID_TYPES.join(', ')}` };
+          }
+          return { pass: true };
+        }
+      },
+      {
+        name: 'subject-max-length',
+        check: (parsed) => {
+          if (!parsed.valid) return { pass: true };
+          const headerLen = parsed.raw.length;
+          if (headerLen > SUBJECT_MAX) {
+            return { pass: false, message: `Header is ${headerLen} chars (max ${SUBJECT_MAX})`, suggestion: `Shorten to ${SUBJECT_MAX} chars or move details to the body` };
+          }
+          return { pass: true };
+        }
+      },
+      {
+        name: 'subject-no-period',
+        check: (parsed) => {
+          if (!parsed.valid) return { pass: true };
+          if (parsed.description && parsed.description.endsWith('.')) {
+            return { pass: false, message: 'Subject ends with a period', suggestion: 'Remove the trailing period from the subject line' };
+          }
+          return { pass: true };
+        }
+      },
+      {
+        name: 'body-line-length',
+        check: (parsed) => {
+          if (!parsed.body) return { pass: true };
+          const longLines = parsed.body.split('\n')
+            .map((line, i) => ({ line, num: i + 2, len: line.length }))
+            .filter(l => l.len > BODY_LINE_MAX);
+          if (longLines.length > 0) {
+            const worst = longLines[0];
+            return { pass: false, message: `Body line ${worst.num} is ${worst.len} chars (max ${BODY_LINE_MAX})`, suggestion: `Wrap body lines at ${BODY_LINE_MAX} characters` };
+          }
+          return { pass: true };
+        }
+      },
+      {
+        name: 'breaking-format',
+        check: (parsed) => {
+          if (!parsed.valid) return { pass: true };
+          if (parsed.breaking && !parsed.raw.includes('!') && !(parsed.footer && parsed.footer.includes('BREAKING CHANGE:'))) {
+            return { pass: false, message: 'Breaking change indicated but no ! or BREAKING CHANGE footer', suggestion: 'Add ! after type/scope or add BREAKING CHANGE: footer' };
+          }
+          return { pass: true };
+        }
+      }
+    ];
+
+    function lintCommit(parsed) {
+      const results = [];
+      for (const rule of rules) {
+        const result = rule.check(parsed);
+        results.push({ rule: rule.name, ...result });
+      }
+      const passed = results.every(r => r.pass);
+      return { parsed, results, passed };
+    }
+
+    // ── Formatter Module ────────────────────────────────────
+    // serves: [actionable_output]
+
+    const RED = '\x1b[31m';
+    const GREEN = '\x1b[32m';
+    const YELLOW = '\x1b[33m';
+    const DIM = '\x1b[2m';
+    const BOLD = '\x1b[1m';
+    const RESET = '\x1b[0m';
+
+    function formatReport(lintResult) {
+      const lines = [];
+      const { parsed, results, passed } = lintResult;
+
+      lines.push(`${DIM}─────────────────────────────────────────${RESET}`);
+      lines.push(`${BOLD}Linting:${RESET} ${parsed.raw || '(empty)'}`);
+      lines.push(`${DIM}─────────────────────────────────────────${RESET}`);
+
+      for (const r of results) {
+        if (r.pass) {
+          lines.push(`  ${GREEN}\u2713${RESET} ${DIM}${r.rule}${RESET}`);
+        } else {
+          lines.push(`  ${RED}\u2717 ${r.rule}${RESET}: ${r.message}`);
+          if (r.suggestion) {
+            lines.push(`    ${YELLOW}\u2192 ${r.suggestion}${RESET}`);
+          }
+        }
+      }
+
+      lines.push('');
+      if (passed) {
+        lines.push(`${GREEN}${BOLD}\u2713 Commit message is valid.${RESET}`);
+      } else {
+        const failures = results.filter(r => !r.pass).length;
+        lines.push(`${RED}${BOLD}\u2717 ${failures} rule${failures !== 1 ? 's' : ''} violated.${RESET}`);
+      }
+
+      return lines.join('\n');
+    }
+
+    // ── CLI Entry Point ─────────────────────────────────────
+    // Flow: LintRequest from CLI → parse → check → format
+
+    const input = process.argv[2];
+
+    if (!input || input === '--help' || input === '-h') {
+      console.log(`Usage: commit-lint <message>
+       echo "message" | commit-lint
+
+Examples:
+  commit-lint "feat(auth): add login flow"
+  commit-lint "fix: resolve race condition"
+  commit-lint "bad message without type"`);
+      process.exit(0);
+    }
+
+    const message = input === '-' ? require('fs').readFileSync(0, 'utf-8') : input;
+    const parsed = parseCommit(message);
+    const lintResult = lintCommit(parsed);
+    console.log(formatReport(lintResult));
+    process.exit(lintResult.passed ? 0 : 1);
+  }
+}

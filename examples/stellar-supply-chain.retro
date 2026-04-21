@@ -1,0 +1,106 @@
+// Stellar supply chain — canonical extension demo for Retro.
+// Core Retro stays domain-neutral. Logistics-specific vocabulary
+// (@fleet, @jumproute, @faction, @contract) lives as an extension.
+
+system StellarSupplyChain {
+  @header {
+    summary: "Interstellar cargo routing across contested jump-lanes with faction trust modeling"
+    owner: "retro-examples"
+    status: "draft"
+    since: "2026-04-19"
+    tags: [logistics, scifi, extension_example]
+    entrypoint: "src/router.py"
+  }
+
+  @extension "logistics.stellar" version "0.1" {
+    description: "Domain vocabulary for interstellar cargo routing — fleets, jump routes, factions, contracts"
+    schema: {
+      fleet: required
+      jumproute: required
+      faction: optional
+      contract: optional
+    }
+  }
+
+  @future {
+    guarantee delivery {
+      description: "Every accepted contract delivers cargo to destination before expiry"
+      constraint: on_time_rate > 0.95
+    }
+    guarantee faction_safety {
+      description: "No route crosses a hostile faction's territory without explicit escort clause"
+    }
+    guarantee fuel_margin {
+      description: "Every jump has >=15% fuel reserve after arrival"
+      constraint: reserve_fraction >= 0.15
+    }
+  }
+
+  @shape {
+    module RouteSolver {
+      serves: [delivery, fuel_margin]
+      accepts: [CargoContract]
+      emits: [RoutePlan]
+    }
+    module ThreatModel {
+      serves: [faction_safety]
+      accepts: [RoutePlan]
+      emits: [VerifiedRoute]
+    }
+    module Dispatcher {
+      serves: [delivery]
+      accepts: [VerifiedRoute]
+      emits: [FleetAssignment]
+    }
+  }
+
+  @flow {
+    on CargoContract from Broker {
+      plan(RouteSolver, contract)
+        -> RoutePlan
+        -> audit(ThreatModel, plan)
+        -> VerifiedRoute
+        -> assign(Dispatcher, route)
+        -> FleetAssignment
+    }
+  }
+
+  // ── Extension blocks below — Tier-1 passthrough today, schema-checked
+  // once Tier-2 enforcement lands.
+
+  @fleet {
+    ship_class: heavy_freighter
+    base_port: "Sol-Gateway-3"
+    capacity_tons: 12000
+    jump_rating: mk4_displacer
+  }
+
+  @jumproute {
+    origin: "Sol-Gateway-3"
+    destination: "Proxima-Terminal-1"
+    waypoints: ["Alpha-Beacon", "Proxima-Buoy-A"]
+    hazard_class: yellow
+  }
+
+  @faction {
+    name: "Cetus Commerce Guild"
+    stance: neutral
+    tariff_rate: 0.08
+    embargoed_goods: [weapons, bio_synth]
+  }
+
+  @contract {
+    id: "C-2297-441"
+    cargo: "medical_fabricators"
+    deadline_days: 11
+    penalty_clause: "full_value_forfeit"
+  }
+
+  @impl(target: python) {
+    file "src/router.py" {
+      # Placeholder router — real implementation lives downstream.
+      def plan(contract):
+          return {"waypoints": [], "fuel_plan": None}
+    }
+  }
+}

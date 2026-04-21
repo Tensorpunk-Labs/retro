@@ -1,0 +1,420 @@
+// Prompt: live markdown editor with preview, persistence, and export
+
+system MarkdownEditor {
+
+  @future {
+    guarantee responsiveness {
+      description: "Preview updates within 100ms of keystroke"
+      constraint: render_latency < 100ms
+    }
+    guarantee safety {
+      description: "No script injection through markdown input"
+      constraint: xss_vectors = blocked
+    }
+    guarantee persistence {
+      description: "Content survives page refresh and browser restart"
+      constraint: storage = persistent_local
+    }
+    guarantee fidelity {
+      description: "Rendered output matches CommonMark specification"
+      constraint: compliance = commonmark
+    }
+    behavior editing {
+      mode: live_preview
+      layout: side_by_side
+      sync: scroll_linked
+    }
+    behavior export {
+      formats: [html, markdown]
+      scope: current_document
+    }
+  }
+
+  @shape {
+    module Editor {
+      state: DocumentContent
+      accepts: [KeystrokeEvent, LoadEvent]
+      emits: [RawMarkdown]
+    }
+    module MarkdownEngine {
+      accepts: [RawMarkdown]
+      emits: [UnsafeHTML]
+      @version("marked-js", active) {
+        library: marked
+        cdn: https://cdn.jsdelivr.net/npm/marked/marked.min.js
+        compliance: commonmark
+      }
+      @version("hand-rolled-regex", dormant, reason: "incomplete CommonMark coverage, fails fidelity guarantee") {
+        library: none
+        compliance: partial
+      }
+    }
+    module Sanitizer {
+      accepts: [UnsafeHTML]
+      emits: [SafeHTML]
+      @version("dompurify", active) {
+        library: DOMPurify
+        cdn: https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js
+        mode: strip_scripts_and_handlers
+      }
+      @version("csp-only", dormant, reason: "CSP headers alone cannot block inline event handlers in rendered markdown") {
+        library: none
+        mode: content_security_policy
+      }
+    }
+    module Previewer {
+      accepts: [SafeHTML]
+      emits: [RenderedDOM]
+      sync: scroll_position_from_editor
+    }
+    module Storage {
+      state: PersistedDocument
+      accepts: [RawMarkdown]
+      emits: [LoadedDocument]
+      @version("localstorage", active) {
+        backend: localStorage
+        key: retro_md_editor_content
+        debounce: 500ms
+      }
+      @version("indexeddb", dormant, reason: "unnecessary complexity for single-document storage, revisit for multi-doc") {
+        backend: IndexedDB
+        database: retro_md_editor
+      }
+    }
+    module Exporter {
+      accepts: [ExportEvent, RawMarkdown, SafeHTML]
+      emits: [DownloadBlob]
+      formats: [html, markdown]
+    }
+  }
+
+  @flow {
+    on KeystrokeEvent from User {
+      capture(Editor.state, keystroke)
+        -> debounce(Editor.state, 30ms)
+        -> parse(MarkdownEngine, Editor.state)
+        -> sanitize(Sanitizer, unsafeHTML)
+        -> render(Previewer, safeHTML)
+    }
+    on KeystrokeEvent from User {
+      capture(Editor.state, keystroke)
+        -> debounceSave(Storage.state, 500ms)
+        -> persist(Storage, Editor.state)
+    }
+    on LoadEvent from Browser {
+      restore(Storage, lastSaved)
+        -> hydrate(Editor.state, restored)
+        -> parse(MarkdownEngine, Editor.state)
+        -> sanitize(Sanitizer, unsafeHTML)
+        -> render(Previewer, safeHTML)
+    }
+    on ExportEvent from User {
+      read(Editor.state)
+        -> format(Exporter, selectedFormat)
+        -> download(Exporter, blob)
+    }
+  }
+
+  @impl(target: html) {
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Retro Markdown Editor</title>
+
+  <!-- MarkdownEngine: marked-js (active version) — serves fidelity guarantee -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- Sanitizer: dompurify (active version) — serves safety guarantee -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: #0a0a0a;
+      color: #e0e0e0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px;
+      background: #161616;
+      border-bottom: 1px solid #2a2a2a;
+      flex-shrink: 0;
+    }
+    .toolbar h1 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #888;
+      letter-spacing: 0.5px;
+    }
+    .toolbar-actions { display: flex; gap: 8px; }
+    .toolbar button {
+      padding: 6px 14px;
+      border: 1px solid #333;
+      border-radius: 6px;
+      background: #1e1e1e;
+      color: #ccc;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .toolbar button:hover { background: #2a2a2a; color: #fff; border-color: #555; }
+
+    /* Editor layout — side by side (editing behavior) */
+    .editor-container {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* Editor module */
+    .editor-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #2a2a2a;
+    }
+    .pane-label {
+      padding: 6px 16px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #555;
+      background: #111;
+      border-bottom: 1px solid #2a2a2a;
+      flex-shrink: 0;
+    }
+    #editor {
+      flex: 1;
+      resize: none;
+      border: none;
+      outline: none;
+      padding: 20px;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+      font-size: 14px;
+      line-height: 1.7;
+      background: #0a0a0a;
+      color: #d4d4d4;
+      tab-size: 2;
+    }
+
+    /* Previewer module */
+    .preview-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #preview {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+      font-size: 15px;
+      line-height: 1.7;
+      color: #d4d4d4;
+    }
+    #preview h1, #preview h2, #preview h3 { color: #fff; margin: 1em 0 0.5em; }
+    #preview h1 { font-size: 1.8em; border-bottom: 1px solid #333; padding-bottom: 0.3em; }
+    #preview h2 { font-size: 1.4em; border-bottom: 1px solid #2a2a2a; padding-bottom: 0.2em; }
+    #preview h3 { font-size: 1.15em; }
+    #preview p { margin: 0.8em 0; }
+    #preview code {
+      background: #1e1e1e;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.9em;
+      color: #ce9178;
+    }
+    #preview pre {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 8px;
+      padding: 16px;
+      overflow-x: auto;
+      margin: 1em 0;
+    }
+    #preview pre code { background: none; padding: 0; color: #d4d4d4; }
+    #preview blockquote {
+      border-left: 3px solid #444;
+      padding-left: 16px;
+      margin: 1em 0;
+      color: #999;
+    }
+    #preview a { color: #6cb6ff; }
+    #preview ul, #preview ol { padding-left: 2em; margin: 0.5em 0; }
+    #preview li { margin: 0.25em 0; }
+    #preview img { max-width: 100%; border-radius: 8px; }
+    #preview hr { border: none; border-top: 1px solid #333; margin: 1.5em 0; }
+    #preview table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+    #preview th, #preview td { border: 1px solid #333; padding: 8px 12px; text-align: left; }
+    #preview th { background: #1a1a1a; }
+
+    /* Status bar */
+    .status-bar {
+      padding: 4px 16px;
+      font-size: 11px;
+      color: #555;
+      background: #111;
+      border-top: 1px solid #2a2a2a;
+      display: flex;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <h1>RETRO MARKDOWN</h1>
+    <div class="toolbar-actions">
+      <button onclick="exportAs('markdown')">Export .md</button>
+      <button onclick="exportAs('html')">Export .html</button>
+    </div>
+  </div>
+
+  <div class="editor-container">
+    <div class="editor-pane">
+      <div class="pane-label">Editor</div>
+      <textarea id="editor" spellcheck="false" placeholder="Start writing markdown..."></textarea>
+    </div>
+    <div class="preview-pane">
+      <div class="pane-label">Preview</div>
+      <div id="preview"></div>
+    </div>
+  </div>
+
+  <div class="status-bar">
+    <span id="status-chars">0 chars</span>
+    <span id="status-saved">Loading...</span>
+  </div>
+
+  <script>
+    // ── Module instances ──────────────────────────────────────
+
+    const editor = document.getElementById('editor');
+    const preview = document.getElementById('preview');
+    const statusChars = document.getElementById('status-chars');
+    const statusSaved = document.getElementById('status-saved');
+
+    const STORAGE_KEY = 'retro_md_editor_content';
+    const RENDER_DEBOUNCE = 30;   // ms — serves responsiveness guarantee
+    const SAVE_DEBOUNCE = 500;    // ms — from Storage version config
+
+    let renderTimer = null;
+    let saveTimer = null;
+
+    // ── MarkdownEngine + Sanitizer pipeline ───────────────────
+    // @flow: parse(MarkdownEngine) -> sanitize(Sanitizer) -> render(Previewer)
+
+    function renderPipeline(rawMarkdown) {
+      // MarkdownEngine: marked-js (active version)
+      const unsafeHTML = marked.parse(rawMarkdown);
+      // Sanitizer: DOMPurify (active version) — serves safety guarantee
+      const safeHTML = DOMPurify.sanitize(unsafeHTML);
+      // Previewer: inject into DOM
+      preview.innerHTML = safeHTML;
+    }
+
+    // ── Storage module ────────────────────────────────────────
+    // @version: localstorage (active)
+
+    function persistToStorage(rawMarkdown) {
+      try {
+        localStorage.setItem(STORAGE_KEY, rawMarkdown);
+        statusSaved.textContent = 'Saved';
+      } catch (e) {
+        statusSaved.textContent = 'Save failed';
+      }
+    }
+
+    function restoreFromStorage() {
+      try {
+        return localStorage.getItem(STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    }
+
+    // ── Exporter module ───────────────────────────────────────
+    // @flow: read(Editor.state) -> format(Exporter) -> download(Exporter, blob)
+
+    function exportAs(format) {
+      const rawMarkdown = editor.value;
+      let blob, filename;
+
+      if (format === 'markdown') {
+        blob = new Blob([rawMarkdown], { type: 'text/markdown' });
+        filename = 'document.md';
+      } else {
+        const unsafeHTML = marked.parse(rawMarkdown);
+        const safeHTML = DOMPurify.sanitize(unsafeHTML);
+        const fullHTML = '<!DOCTYPE html>\n<html>\n<head><meta charset="UTF-8"><title>Exported</title></head>\n<body>\n' + safeHTML + '\n</body>\n</html>';
+        blob = new Blob([fullHTML], { type: 'text/html' });
+        filename = 'document.html';
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ── Event: KeystrokeEvent from User ───────────────────────
+    // @flow path 1: capture -> debounce -> parse -> sanitize -> render
+    // @flow path 2: capture -> debounceSave -> persist
+
+    editor.addEventListener('input', () => {
+      const rawMarkdown = editor.value;
+
+      // Update char count
+      statusChars.textContent = rawMarkdown.length + ' chars';
+
+      // Debounced render (30ms — responsiveness guarantee)
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => renderPipeline(rawMarkdown), RENDER_DEBOUNCE);
+
+      // Debounced save (500ms — from Storage config)
+      clearTimeout(saveTimer);
+      statusSaved.textContent = 'Unsaved';
+      saveTimer = setTimeout(() => persistToStorage(rawMarkdown), SAVE_DEBOUNCE);
+    });
+
+    // ── Scroll sync (editing behavior: sync = scroll_linked) ──
+
+    editor.addEventListener('scroll', () => {
+      const ratio = editor.scrollTop / (editor.scrollHeight - editor.clientHeight || 1);
+      preview.scrollTop = ratio * (preview.scrollHeight - preview.clientHeight);
+    });
+
+    // ── Event: LoadEvent from Browser ─────────────────────────
+    // @flow: restore -> hydrate -> parse -> sanitize -> render
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const saved = restoreFromStorage();
+      if (saved) {
+        editor.value = saved;
+        statusSaved.textContent = 'Restored';
+      } else {
+        editor.value = '# Welcome to Retro Markdown\n\nStart typing to see live preview.\n\n## Features\n\n- **Live preview** with < 100ms latency\n- **XSS-safe** rendering via DOMPurify\n- **Persistent** — survives refresh\n- **Export** to .md or .html\n\n> This editor was built backwards — from guarantees to code.\n\n```js\nconsole.log("Built with Retro");\n```\n';
+        statusSaved.textContent = 'New document';
+      }
+      statusChars.textContent = editor.value.length + ' chars';
+      renderPipeline(editor.value);
+    });
+  </script>
+</body>
+</html>
+  }
+}

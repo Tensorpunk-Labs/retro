@@ -1,0 +1,46 @@
+Retro
+Copyright 2026 Tensorpunk Labs LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+================================================================================
+
+Dual-license model
+
+Retro core — the parser, validator, CLI, /retro skill, and language
+specification — is licensed under Apache License 2.0 (see LICENSE).
+
+Future commercial tooling built around Retro by Tensorpunk Labs (e.g. a
+hosted visual companion, enterprise validator dashboards, team coordination
+features) may ship under a separate source-available or proprietary license
+(typically Business Source License 1.1, matching the Tensorpunk Labs
+commercial-tooling pattern used by Relay). Those components, when they
+exist, will live in clearly-marked separate packages or repositories with
+their own LICENSE files.
+
+This NOTICE describes the license boundary for clarity. Apache 2.0 governs
+everything in this repository unless a sub-package contains its own LICENSE
+file declaring otherwise.
+
+Trademark
+
+"Retro" and the Retro logo are trademarks of Tensorpunk Labs LLC. The
+Apache 2.0 license grants no trademark rights. You may build on, fork,
+and redistribute the source code; please do not call your fork "Retro" or
+use the Retro mark in a way that suggests endorsement.
+
+Contact
+
+contact@tensorpunk.com
+https://retrolang.dev
+https://tensorpunklabs.com

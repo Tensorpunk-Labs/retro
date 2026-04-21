@@ -1,0 +1,270 @@
+// Prompt: expense tracker API — FastAPI REST service with categories, monthly summaries, and budget alerts
+//
+// Built with /retro skill — retrograde development workflow
+
+system ExpenseTracker {
+
+  @future {
+    guarantee data_integrity {
+      description: "Every expense has a valid amount, category, and date — no partial or corrupted records"
+      constraint: validation_error_rate = 0
+    }
+    guarantee accurate_summaries {
+      description: "Monthly totals and category breakdowns match the sum of individual expenses exactly"
+      constraint: rounding_error = 0
+    }
+    guarantee budget_alerts {
+      description: "When monthly spending exceeds a category budget, an alert is returned in the response"
+      constraint: alert_latency < 100ms
+    }
+    guarantee api_reliability {
+      description: "All endpoints return proper HTTP status codes and JSON error bodies"
+      constraint: unhandled_error_rate = 0
+    }
+    behavior crud {
+      scope: per_expense
+      actions: [create, read, list, delete]
+    }
+    behavior budgeting {
+      scope: per_category_per_month
+      actions: [set_budget, check_budget]
+    }
+  }
+
+  @shape {
+    module ExpenseStore {
+      serves: [data_integrity]
+      accepts: [CreateExpense, DeleteExpense, ListExpenses, Expense]
+      emits: [Expense, ExpenseList]
+      @version("in-memory", active) {
+        backend: python_dict
+        persistence: none
+        reason_active: "fastest for prototyping — swap to sqlite when persistence needed"
+      }
+      @version("sqlite", dormant, reason: "adds file IO complexity — use when persistence becomes a requirement") {
+        backend: sqlite3
+        persistence: file
+      }
+    }
+    module SummaryEngine {
+      serves: [accurate_summaries]
+      accepts: [ExpenseList]
+      emits: [MonthlySummary]
+      algorithm: group_by_month_and_category
+      precision: decimal_2
+    }
+    module BudgetMonitor {
+      serves: [budget_alerts]
+      accepts: [ExpenseList, BudgetConfig]
+      emits: [BudgetAlert]
+      strategy: threshold_check_on_write
+    }
+    module APILayer {
+      serves: [api_reliability]
+      accepts: [HTTPRequest, CreateExpense, ListExpenses, GetSummary, DeleteExpense, SetBudget, ExpenseList, BudgetAlert, MonthlySummary]
+      emits: [HTTPResponse, Expense, ListExpenses, DeleteExpense, BudgetConfig]
+      framework: fastapi
+      serialization: pydantic
+    }
+  }
+
+  @flow {
+    on CreateExpense from Client {
+      validate(APILayer, request)
+        -> Expense
+        -> store(ExpenseStore, expense)
+        -> ExpenseList
+        -> check(BudgetMonitor, expenses)
+        -> BudgetAlert
+        -> respond(APILayer, result)
+    }
+    on ListExpenses from Client {
+      validate(APILayer, request)
+        -> ListExpenses
+        -> query(ExpenseStore, filters)
+        -> ExpenseList
+        -> respond(APILayer, expenses)
+    }
+    on GetSummary from Client {
+      validate(APILayer, request)
+        -> ListExpenses
+        -> query(ExpenseStore, filters)
+        -> ExpenseList
+        -> summarize(SummaryEngine, expenses)
+        -> MonthlySummary
+        -> respond(APILayer, summary)
+    }
+    on DeleteExpense from Client {
+      validate(APILayer, request)
+        -> DeleteExpense
+        -> remove(ExpenseStore, id)
+        -> ExpenseList
+        -> respond(APILayer, confirmation)
+    }
+    on SetBudget from Client {
+      validate(APILayer, request)
+        -> BudgetConfig
+        -> save(BudgetMonitor, config)
+        -> BudgetAlert
+        -> respond(APILayer, result)
+    }
+  }
+
+  @impl(target: python) {
+    """
+    Expense Tracker API — Built backwards with Retro
+    Run: pip install fastapi uvicorn && uvicorn expense_tracker:app --reload
+    """
+    from fastapi import FastAPI, HTTPException
+    from pydantic import BaseModel, Field
+    from datetime import date, datetime
+    from typing import Optional
+    from decimal import Decimal, ROUND_HALF_UP
+    import uuid
+
+    app = FastAPI(title="Expense Tracker", description="Built backwards with Retro")
+
+    # ── Models (from @shape type contracts) ──────────────────
+
+    class ExpenseCreate(BaseModel):
+        amount: float = Field(gt=0, description="Expense amount, must be positive")
+        category: str = Field(min_length=1, max_length=50)
+        description: str = Field(default="", max_length=200)
+        expense_date: date = Field(default_factory=date.today)
+
+    class Expense(BaseModel):
+        id: str
+        amount: float
+        category: str
+        description: str
+        expense_date: date
+        created_at: str
+
+    class BudgetSet(BaseModel):
+        category: str = Field(min_length=1, max_length=50)
+        monthly_limit: float = Field(gt=0)
+
+    class BudgetAlert(BaseModel):
+        category: str
+        monthly_limit: float
+        current_spend: float
+        exceeded: bool
+        remaining: float
+
+    class MonthlySummary(BaseModel):
+        month: str
+        total: float
+        by_category: dict
+        expense_count: int
+
+    # ── ExpenseStore Module ──────────────────────────────────
+    # serves: [data_integrity] | backend: python_dict
+
+    expenses_db: dict = {}
+
+    def store_expense(data: ExpenseCreate) -> Expense:
+        expense = Expense(
+            id=str(uuid.uuid4())[:8],
+            amount=round(data.amount, 2),
+            category=data.category.lower().strip(),
+            description=data.description,
+            expense_date=data.expense_date,
+            created_at=datetime.utcnow().isoformat()
+        )
+        expenses_db[expense.id] = expense
+        return expense
+
+    def delete_expense(expense_id: str) -> Expense:
+        if expense_id not in expenses_db:
+            raise HTTPException(status_code=404, detail=f"Expense '{expense_id}' not found")
+        return expenses_db.pop(expense_id)
+
+    def list_expenses(category: Optional[str] = None, month: Optional[str] = None) -> list:
+        result = list(expenses_db.values())
+        if category:
+            result = [e for e in result if e.category == category.lower().strip()]
+        if month:
+            result = [e for e in result if e.expense_date.strftime("%Y-%m") == month]
+        return sorted(result, key=lambda e: e.expense_date, reverse=True)
+
+    # ── SummaryEngine Module ─────────────────────────────────
+    # serves: [accurate_summaries] | algorithm: group_by_month_and_category
+
+    def summarize_month(month: str) -> MonthlySummary:
+        month_expenses = [e for e in expenses_db.values() if e.expense_date.strftime("%Y-%m") == month]
+        by_category = {}
+        total = Decimal("0")
+        for e in month_expenses:
+            amt = Decimal(str(e.amount))
+            total += amt
+            cat = e.category
+            by_category[cat] = float(Decimal(str(by_category.get(cat, 0))) + amt)
+        return MonthlySummary(
+            month=month,
+            total=float(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            by_category=by_category,
+            expense_count=len(month_expenses)
+        )
+
+    # ── BudgetMonitor Module ─────────────────────────────────
+    # serves: [budget_alerts] | strategy: threshold_check_on_write
+
+    budgets_db: dict = {}
+
+    def set_budget(data: BudgetSet) -> BudgetAlert:
+        cat = data.category.lower().strip()
+        budgets_db[cat] = data.monthly_limit
+        return check_budget(cat)
+
+    def check_budget(category: str) -> BudgetAlert:
+        cat = category.lower().strip()
+        limit = budgets_db.get(cat, 0)
+        if limit == 0:
+            return BudgetAlert(category=cat, monthly_limit=0, current_spend=0, exceeded=False, remaining=0)
+        current_month = date.today().strftime("%Y-%m")
+        spend = sum(e.amount for e in expenses_db.values()
+                    if e.category == cat and e.expense_date.strftime("%Y-%m") == current_month)
+        return BudgetAlert(
+            category=cat,
+            monthly_limit=limit,
+            current_spend=round(spend, 2),
+            exceeded=spend > limit,
+            remaining=round(max(limit - spend, 0), 2)
+        )
+
+    # ── APILayer Module (FastAPI routes) ─────────────────────
+    # serves: [api_reliability] | framework: fastapi
+
+    @app.post("/expenses", response_model=dict)
+    def create_expense(data: ExpenseCreate):
+        expense = store_expense(data)
+        alert = check_budget(expense.category)
+        result = {"expense": expense.model_dump(), "budget_alert": None}
+        if alert.exceeded:
+            result["budget_alert"] = alert.model_dump()
+        return result
+
+    @app.get("/expenses", response_model=list)
+    def get_expenses(category: Optional[str] = None, month: Optional[str] = None):
+        return [e.model_dump() for e in list_expenses(category, month)]
+
+    @app.delete("/expenses/{expense_id}")
+    def remove_expense(expense_id: str):
+        deleted = delete_expense(expense_id)
+        return {"deleted": deleted.model_dump()}
+
+    @app.get("/summary/{month}", response_model=MonthlySummary)
+    def get_summary(month: str):
+        if not month or len(month) != 7:
+            raise HTTPException(status_code=400, detail="Month must be YYYY-MM format")
+        return summarize_month(month)
+
+    @app.post("/budgets", response_model=BudgetAlert)
+    def create_budget(data: BudgetSet):
+        return set_budget(data)
+
+    @app.get("/budgets/{category}", response_model=BudgetAlert)
+    def get_budget(category: str):
+        return check_budget(category)
+  }
+}

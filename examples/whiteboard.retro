@@ -1,0 +1,64 @@
+// Prompt: real-time collaborative whiteboard with CRDT sync
+//
+// This is the canonical Retro example from the design spec.
+
+system CollabWhiteboard {
+
+  @header {
+    summary: "Real-time collaborative whiteboard with CRDT sync and crash-safe persistence"
+    owner: "retro-examples"
+    status: "canonical"
+    tags: [collaboration, crdt, realtime]
+  }
+
+  @future {
+    guarantee convergence {
+      description: "All clients converge to same canvas state"
+      constraint: latency < 200ms
+    }
+    guarantee persistence {
+      description: "No stroke data is lost"
+      constraint: durability = crash_safe
+    }
+    behavior undo {
+      scope: per_user
+      depth: unbounded
+    }
+  }
+
+  @shape {
+    module Canvas {
+      serves: [convergence, persistence]
+      state: CRDT
+      accepts: [StrokeEvent, UndoEvent]
+      emits: [CanvasState]
+    }
+    module Sync {
+      serves: [convergence]
+      @version("websocket", active) {
+        protocol: websocket
+        direction: bidirectional
+        participants: [Client, Canvas]
+      }
+      @version("sse-polling", dormant, reason: "simpler but violates latency guarantee at scale") {
+        protocol: sse
+        direction: unidirectional
+      }
+    }
+  }
+
+  @flow {
+    on StrokeEvent from Client {
+      merge(Canvas.state, event)
+        -> validate(Canvas.state)
+        -> CanvasState
+        -> broadcast(Sync, validated)
+    }
+    on UndoEvent from Client {
+      pop(Canvas.undoStack)
+        -> merge(Canvas.state, inverse(operation))
+        -> CanvasState
+        -> broadcast(Sync, validated)
+    }
+  }
+}

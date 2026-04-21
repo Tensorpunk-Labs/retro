@@ -1,0 +1,46 @@
+// Prompt: simple todo list with persistence
+
+system TodoApp {
+
+  @header {
+    summary: "Simple todo list with local persistence and stable user-defined ordering"
+    owner: "retro-examples"
+    status: "active"
+    tags: [productivity, basics]
+  }
+
+  @future {
+    guarantee persistence {
+      description: "Todos survive page refresh"
+      constraint: storage = local_persistent
+    }
+    guarantee ordering {
+      description: "Todos maintain user-defined order"
+      constraint: order = stable
+    }
+    behavior completion {
+      scope: per_item
+      reversible: true
+    }
+  }
+
+  @shape {
+    module TodoStore {
+      serves: [ordering]
+      state: TodoItem[]
+      accepts: [AddTodo, ToggleTodo, DeleteTodo, ReorderTodo]
+      emits: [TodoList]
+    }
+    module Persistence {
+      serves: [persistence]
+      @version("localstorage", active) {
+        backend: localStorage
+        format: json
+      }
+      @version("indexeddb", dormant, reason: "overkill for simple list, revisit if data grows") {
+        backend: IndexedDB
+        format: structured
+      }
+    }
+  }
+}

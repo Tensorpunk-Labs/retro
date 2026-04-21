@@ -1,0 +1,81 @@
+// Prompt: real-time notification system with priority queuing and read receipts
+
+system NotificationService {
+
+  @future {
+    guarantee delivery {
+      description: "Every notification reaches its target device"
+      constraint: delivery_rate > 99.9
+    }
+    guarantee ordering {
+      description: "Notifications arrive in priority order, then chronological"
+      constraint: ordering = priority_then_fifo
+    }
+    guarantee latency {
+      description: "High-priority notifications arrive within 500ms"
+      constraint: p99_latency < 500ms
+      @delta("2026-04-09: was 200ms, relaxed to 500ms after load testing showed p99 spikes")
+    }
+    behavior read_receipts {
+      scope: per_notification
+      bidirectional: true
+      @history("Considered per-conversation receipts but product wants granular tracking")
+    }
+    behavior priority {
+      levels: [critical, high, normal, low]
+      default: normal
+    }
+  }
+
+  @shape {
+    module PriorityQueue {
+      state: PriorityHeap
+      accepts: [IncomingNotification]
+      emits: [RankedNotification]
+      @version("redis-sorted-set", active) {
+        backend: Redis
+        structure: sorted_set
+        score: priority_weight_plus_timestamp
+      }
+      @version("in-memory-heap", dormant, reason: "no persistence across restarts, violates delivery guarantee") {
+        backend: memory
+        structure: binary_heap
+      }
+    }
+    module Dispatcher {
+      accepts: [RankedNotification]
+      emits: [DeliveryAttempt]
+      @version("websocket-push", active) {
+        protocol: websocket
+        fallback: long_polling
+        retry: exponential_backoff
+      }
+      @version("firebase-fcm", dormant, reason: "vendor lock-in, higher latency, but handles mobile push natively") {
+        protocol: fcm
+        platforms: [ios, android, web]
+      }
+    }
+    module ReceiptTracker {
+      state: ReceiptStore
+      accepts: [ReadEvent, DeliveryConfirmation]
+      emits: [ReceiptStatus]
+    }
+  }
+
+  @flow {
+    on IncomingNotification from Producer {
+      enqueue(PriorityQueue.state, notification)
+        -> rank(PriorityQueue.state)
+        -> dispatch(Dispatcher, next(PriorityQueue.state))
+    }
+    on DeliveryConfirmation from Dispatcher {
+      record(ReceiptTracker.state, confirmation)
+        -> updateStatus(ReceiptTracker.state, delivered)
+    }
+    on ReadEvent from Client {
+      record(ReceiptTracker.state, readEvent)
+        -> updateStatus(ReceiptTracker.state, read)
+        -> notify(Dispatcher, sender(readEvent))
+    }
+  }
+}

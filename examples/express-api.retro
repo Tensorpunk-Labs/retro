@@ -1,0 +1,177 @@
+// Prompt: expense tracker REST API — Express.js with create, read, list, delete
+//
+// Built with /retro skill — retrograde development workflow
+// Multi-file @impl stress test
+
+system ExpenseAPI {
+
+  @future {
+    guarantee data_integrity {
+      description: "Every expense has a valid amount, category, and date — no partial or corrupted records"
+      constraint: validation_error_rate = 0
+    }
+    guarantee api_reliability {
+      description: "All endpoints return proper HTTP status codes and JSON error bodies"
+      constraint: unhandled_error_rate = 0
+    }
+    behavior crud {
+      scope: per_expense
+      actions: [create, read, list, delete]
+    }
+  }
+
+  @shape {
+    module ExpenseStore {
+      serves: [data_integrity]
+      accepts: [CreateExpense, DeleteExpense, ListExpenses]
+      emits: [Expense, ExpenseList]
+      backend: in-memory Map
+    }
+    module APIRouter {
+      serves: [api_reliability]
+      accepts: [HTTPRequest, CreateExpense, DeleteExpense, ListExpenses, Expense, ExpenseList]
+      emits: [HTTPResponse, CreateExpense, DeleteExpense, ListExpenses]
+      framework: express
+    }
+  }
+
+  @flow {
+    on CreateExpense from Client {
+      validate(APIRouter, request)
+        -> CreateExpense
+        -> store(ExpenseStore, data)
+        -> Expense
+        -> respond(APIRouter, result)
+    }
+    on ListExpenses from Client {
+      validate(APIRouter, request)
+        -> ListExpenses
+        -> query(ExpenseStore, filters)
+        -> ExpenseList
+        -> respond(APIRouter, expenses)
+    }
+    on DeleteExpense from Client {
+      validate(APIRouter, request)
+        -> DeleteExpense
+        -> remove(ExpenseStore, id)
+        -> Expense
+        -> respond(APIRouter, result)
+    }
+  }
+
+  @impl(target: javascript) {
+    file "src/server.js" {
+      const express = require('express');
+      const { expenseRoutes } = require('./routes/expenses');
+      const { validateExpense } = require('./middleware/validate');
+
+      const app = express();
+      app.use(express.json());
+      app.use('/api/expenses', expenseRoutes);
+
+      const PORT = process.env.PORT || 3000;
+      app.listen(PORT, () => console.log(`Expense API running on port ${PORT}`));
+
+      module.exports = app;
+    }
+    file "src/routes/expenses.js" {
+      const { Router } = require('express');
+      const { ExpenseStore } = require('../models/expense');
+      const { validateExpense } = require('../middleware/validate');
+
+      const router = Router();
+      const store = new ExpenseStore();
+
+      router.post('/', validateExpense, (req, res) => {
+        const expense = store.create(req.body);
+        res.status(201).json(expense);
+      });
+
+      router.get('/', (req, res) => {
+        const { category } = req.query;
+        const expenses = category ? store.listByCategory(category) : store.listAll();
+        res.json(expenses);
+      });
+
+      router.get('/:id', (req, res) => {
+        const expense = store.findById(req.params.id);
+        if (!expense) return res.status(404).json({ error: 'Expense not found' });
+        res.json(expense);
+      });
+
+      router.delete('/:id', (req, res) => {
+        const deleted = store.remove(req.params.id);
+        if (!deleted) return res.status(404).json({ error: 'Expense not found' });
+        res.json({ deleted });
+      });
+
+      module.exports = { expenseRoutes: router };
+    }
+    file "src/models/expense.js" {
+      const crypto = require('crypto');
+
+      class ExpenseStore {
+        constructor() {
+          this.expenses = new Map();
+        }
+
+        create(data) {
+          const expense = {
+            id: crypto.randomUUID().slice(0, 8),
+            amount: Math.round(data.amount * 100) / 100,
+            category: data.category.toLowerCase().trim(),
+            description: data.description || '',
+            date: data.date || new Date().toISOString().split('T')[0],
+            createdAt: new Date().toISOString()
+          };
+          this.expenses.set(expense.id, expense);
+          return expense;
+        }
+
+        findById(id) {
+          return this.expenses.get(id) || null;
+        }
+
+        listAll() {
+          return [...this.expenses.values()].sort((a, b) => b.date.localeCompare(a.date));
+        }
+
+        listByCategory(category) {
+          return this.listAll().filter(e => e.category === category.toLowerCase().trim());
+        }
+
+        remove(id) {
+          const expense = this.expenses.get(id);
+          if (!expense) return null;
+          this.expenses.delete(id);
+          return expense;
+        }
+      }
+
+      module.exports = { ExpenseStore };
+    }
+    file "src/middleware/validate.js" {
+      function validateExpense(req, res, next) {
+        const { amount, category } = req.body;
+
+        if (amount === undefined || amount === null) {
+          return res.status(400).json({ error: 'amount is required' });
+        }
+        if (typeof amount !== 'number' || amount <= 0) {
+          return res.status(400).json({ error: 'amount must be a positive number' });
+        }
+        if (!category || typeof category !== 'string' || category.trim().length === 0) {
+          return res.status(400).json({ error: 'category is required and must be non-empty' });
+        }
+        if (category.length > 50) {
+          return res.status(400).json({ error: 'category must be 50 characters or less' });
+        }
+
+        next();
+      }
+
+      module.exports = { validateExpense };
+    }
+  }
+
+}

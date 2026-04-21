@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Claude Code worktree artifacts (keep source, skip build/deps)
+.claude/worktrees/*/node_modules/
+.claude/worktrees/*/.git
+.claude/worktrees/*/dist/
+.claude/worktrees/*/*.log

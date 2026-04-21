@@ -1,0 +1,10 @@
+{
+  "plugins": [
+    {
+      "name": "retro",
+      "source": ".",
+      "description": "Retrograde programming language — build software backwards from guarantees to code",
+      "version": "2.0.0"
+    }
+  ]
+}
