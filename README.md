@@ -1,19 +1,19 @@
 # Retro
 
-> ### Build software backwards
->
-> Retro is a **retrograde programming language** — software developed backwards from the desired end state. A `.retro` file co-locates intent (`@future`), architecture (`@shape`), logic (`@flow`), and code (`@impl`) in one program with a hybrid validator that catches drift between every level.
->
-> Open source under Apache 2.0. Website: [retrolang.dev](https://retrolang.dev).
+**A retrograde programming language for building software backwards from the future.**
 
-> ### A/B-tested
->
-> | Approach | Score | Notes |
-> |---|---|---|
-> | Forward-progressive | 62/72 (86.1%) | Misinterpreted overlap invariant — let invalid bookings through (dangerous failure mode) |
-> | **Retro workflow** | **66/72 (91.7%)** | Got overlap detection right because the `@future` guarantee was co-located with implementation. Failures rejected valid requests (safe failure mode) |
->
-> Same spec, same model, same 72-test suite written before either implementation. Different failure modes, not just different scores.
+[retrolang.dev](https://retrolang.dev) · Apache 2.0
+
+Retro is a **retrograde programming language** — software developed backwards from the desired end state. A `.retro` file co-locates intent (`@future`), architecture (`@shape`), logic (`@flow`), and code (`@impl`) in one program with a hybrid validator that catches drift between every level.
+
+## A/B-tested
+
+| Approach | Score | Notes |
+|---|---|---|
+| Forward-progressive | 62/72 (86.1%) | Misinterpreted overlap invariant — let invalid bookings through (dangerous failure mode) |
+| **Retro workflow** | **66/72 (91.7%)** | Got overlap detection right because the `@future` guarantee was co-located with implementation. Failures rejected valid requests (safe failure mode) |
+
+Same spec, same model, same 72-test suite written before either implementation. Different failure modes, not just different scores.
 
 ## What is Retro?
 
@@ -117,7 +117,7 @@ The canonical demo is `examples/stellar-supply-chain.retro` — a logistics voca
 | `retro validate <file>` | Structural + semantic check |
 | `retro validate --structural-only <file>` | Structural only (no LLM) |
 | `retro emit <file> --out <dir>` | Extract `@impl` into real project files |
-| `retro viz <file>` | Live visual companion at `localhost:5555` |
+| `retro viz <file>` | Live visual companion at `localhost:5555` *(experimental)* |
 | `retro delta <file>` | Show change history (`@delta` annotations) |
 | `retro versions <file>` | Show dormant `@version` alternatives |
 
@@ -126,8 +126,8 @@ The canonical demo is `examples/stellar-supply-chain.retro` — a logistics voca
 - [Extensions](docs/extensions.md) — three-tier model with worked example
 - [Grammar Quick Reference](docs/grammar-quick-ref.md) — syntax cheat sheet
 - [Whitepaper](docs/retro-whitepaper.md) — paradigm overview
-- [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
+- Live agent-facing protocol: [retrolang.dev/llms.txt](https://retrolang.dev/llms.txt)
 
 ## License
 
