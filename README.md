@@ -1,10 +1,12 @@
 # Retro
 
-**A retrograde programming language for building software backwards from the future.**
+**A language for agents.**
+
+A retrograde programming language — software is built backwards from the future state. Designed for AI agents to write, validate, and iterate on, without drifting from the spec.
 
 [retrolang.dev](https://retrolang.dev) · Apache 2.0
 
-Retro is a **retrograde programming language** — software developed backwards from the desired end state. A `.retro` file co-locates intent (`@future`), architecture (`@shape`), logic (`@flow`), and code (`@impl`) in one program with a hybrid validator that catches drift between every level.
+A `.retro` file co-locates intent (`@future`), architecture (`@shape`), logic (`@flow`), and code (`@impl`) in one program with a hybrid validator that catches drift between every level. The agent declares the future state first, then refines backwards toward code; the validator enforces that every layer satisfies the layers above it.
 
 ## A/B-tested
 
