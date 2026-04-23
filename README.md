@@ -100,6 +100,24 @@ Retro core stays domain-neutral. Domain-specific vocabularies live as extensions
 
 The canonical demo is `examples/stellar-supply-chain.retro` — a logistics vocabulary with `@fleet`, `@jumproute`, `@faction`, `@contract`. Full guide: [`docs/extensions.md`](docs/extensions.md).
 
+## Emitted code back-references (convention)
+
+When an `@impl file "path" { ... }` block contains real code, add a short `@retro:` comment at the top of the file body:
+
+```retro
+@impl(target: python) {
+  file "src/auth/session.py" {
+    # @retro: Auth.TokenStore · serves user_verifiable_offline_n_days
+    def verify_session(token):
+        ...
+  }
+}
+```
+
+The comment is preserved verbatim by `retro emit`, so an agent reading the emitted source can `grep @retro:` to navigate back to the `.retro` spec without hunting. The `.retro` stays the source of truth; the comment is just a breadcrumb.
+
+**Use sparingly** — file-top or above a major class only, NOT every function. See [`docs/grammar-quick-ref.md`](docs/grammar-quick-ref.md) for the full convention.
+
 ## Examples
 
 - [`whiteboard.retro`](examples/whiteboard.retro) — collaborative whiteboard with CRDT sync (canonical)

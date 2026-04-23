@@ -257,6 +257,18 @@ retro emit <file> --out <directory>
 
 For simple single-file outputs (HTML widgets, scripts), write code directly in `@impl` without `file` blocks.
 
+**Back-reference comments (convention, optional).** When a file block contains real code, include one short `@retro:` comment at the top of the file body pointing at the module this file implements. The comment is preserved verbatim by `retro emit`, so an agent reading the emitted source can grep `@retro:` to navigate back to the `.retro` spec without hunting.
+
+```retro
+file "src/auth/session.py" {
+  # @retro: Auth.TokenStore · serves user_verifiable_offline_n_days
+  def verify_session(token):
+      ...
+}
+```
+
+**Use sparingly.** File-top only — or above a major class if a file has more than one symbol. NOT above every function. Noise kills the signal. Skip entirely if the file only has one small utility and the `.retro` is obviously nearby.
+
 ---
 
 ## Discipline — Non-Negotiable Rules

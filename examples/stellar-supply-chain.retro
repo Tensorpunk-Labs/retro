@@ -98,6 +98,7 @@ system StellarSupplyChain {
 
   @impl(target: python) {
     file "src/router.py" {
+      # @retro: RouteSolver · serves delivery, fuel_margin
       # Placeholder router — real implementation lives downstream.
       def plan(contract):
           return {"waypoints": [], "fuel_plan": None}

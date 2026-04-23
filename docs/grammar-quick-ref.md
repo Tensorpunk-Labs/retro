@@ -163,3 +163,36 @@ Any `@identifier { ... }` that isn't one of the five core blocks (`header`, `fut
 - Python-style `#` comments are also accepted inside `@impl` raw code blocks.
 
 Comments never affect parsing.
+
+## `@retro:` back-reference comments (convention)
+
+When you write an `@impl file "path" { ... }` block that contains real code, the body is emitted verbatim to disk by `retro emit`. That means any comment you write **inside** the file block ends up in the emitted source file — including a short back-reference that points the reader back at the `.retro` spec.
+
+The convention:
+
+```retro
+@impl(target: python) {
+  file "src/auth/session.py" {
+    # @retro: Auth.TokenStore · serves user_verifiable_offline_n_days
+    def verify_session(token):
+        ...
+  }
+}
+```
+
+After `retro emit`, `src/auth/session.py` literally contains that comment. An agent (or human) reading the code cold can grep `@retro:` to navigate back to the spec; a refactor agent can list every file related to a guarantee with one `grep`.
+
+**Format** (loose, not enforced): `<comment-prefix> @retro: <EntityPath>[ · <descriptor>]`
+- `<comment-prefix>` is whatever the target language uses — `#` for Python/shell, `//` for TS/JS/C-family, `<!--` / `-->` for HTML, etc.
+- `<EntityPath>` references the `.retro`: module name, guarantee name, or `Alias.Name` for imported entities.
+- `<descriptor>` is free-form human prose — usually `serves <guaranteeName>` or a short phrase.
+
+**Use sparingly — noise matters.** The pattern that reads well:
+- **Yes:** one comment at file-top naming the module the file implements.
+- **Yes:** one comment above a major class or entrypoint function if the file has more than one.
+- **No:** one above every function. That becomes visual noise and loses the signal.
+- **No:** when the reader clearly already has the `.retro` in context (e.g. you're handing them both in the same message).
+
+**It's a convention, not a keyword.** No parser support, no validator enforcement today — Retro simply preserves whatever you write inside `@impl` file bodies. A future `retro check-emit` command could scan emitted files for `@retro:` markers and verify each still resolves against the `.retro`; defer that until drift-catching becomes a felt need.
+
+**The point of the convention:** when a reader (usually an agent) opens emitted code without the `.retro` open, the comment tells them *why* the code exists and *where* the semantic source lives. The `.retro` stays the source of truth; the comment is just a breadcrumb back.

@@ -110,7 +110,28 @@ Use `@import` when subsystems have independent guarantees. Use multi-file `@impl
 
 Full reference: `docs/imports.md`. Demo: `examples/multi-system/`.
 
-## 9. Extensions — when the user wants domain vocabulary
+## 9. Reading emitted code — `@retro:` back-references
+
+When you open a source file that was emitted from a `.retro` (or written under the Retro convention), look for a comment at the top of the file or above a major symbol:
+
+```python
+# @retro: Auth.TokenStore · serves user_verifiable_offline_n_days
+def verify_session(token): ...
+```
+
+That's a **back-reference** — it names which module/guarantee in the `.retro` this code implements. If you see one:
+
+1. **Respect it.** The `.retro` is the source of truth. Behavioral changes to this code likely have a spec consequence — note which guarantee is named and think twice before diverging from it.
+2. **Use it for navigation.** `grep -r "@retro: Auth\."` across the repo lists every file related to the `Auth` imported subsystem. Fastest way to find all the code under one guarantee.
+3. **Use it for deposits.** When describing what you changed in a handoff, cite the `.retro` entity from the comment (`"modified TokenStore which serves user_verifiable_offline_n_days"`) — matches the spec vocabulary and reads clean.
+
+**When writing new code to a Retro project:** if you're adding an `@impl file "path" { ... }` block for a module with real logic, add a single `@retro:` comment at file-top. Format: `@retro: <EntityPath>[ · <descriptor>]`. Use the comment prefix the target language uses (`#`, `//`, `<!--` / `-->`, etc.).
+
+**Don't over-annotate.** One line at file-top — or above a major class if the file has several. NOT above every function. Signal, not noise.
+
+**It's a convention, not a keyword.** No parser enforcement; the comment is preserved because Retro emits `@impl` file bodies verbatim. That's the whole mechanism.
+
+## 10. Extensions — when the user wants domain vocabulary
 
 If the user wants blocks like `@fleet`, `@primordial`, `@timing`, etc. that aren't core:
 
@@ -120,7 +141,7 @@ If the user wants blocks like `@fleet`, `@primordial`, `@timing`, etc. that aren
 
 Canonical demo: `examples/stellar-supply-chain.retro` (logistics.stellar with `@fleet`, `@jumproute`, `@faction`, `@contract`). Full guide: `docs/extensions.md` and `docs/extensions-handback.md`.
 
-## 10. CLI surface
+## 11. CLI surface
 
 | Command | Purpose |
 |---------|---------|
@@ -133,7 +154,7 @@ Canonical demo: `examples/stellar-supply-chain.retro` (logistics.stellar with `@
 | `retro delta <file>` | Show change history (`@delta` annotations) |
 | `retro versions <file>` | Show dormant `@version` alternatives with reasons |
 
-## 11. The one-line principle
+## 12. The one-line principle
 
 Retro's value is the **constraint propagation between levels**, not any single level in isolation. A `@future` without a `@shape` is just a wishlist. An `@impl` without a `@future` is just code. The validator catching drift is the whole product.
 
