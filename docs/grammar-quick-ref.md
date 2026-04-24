@@ -60,6 +60,20 @@ constraint: latency < 200ms                          // raw — any token sequen
 
 Raw values stop at a newline, a `}`, or an `@delta`/`@history`/`@version` annotation — so you can't split a raw value across multiple lines without quoting it.
 
+**Repeated keys are preserved.** If the same key appears on multiple sibling lines — common with `constraint:` in `@future` guarantees — every value is kept. The AST exposes two views per block:
+
+- `properties[key]` — last-wins single value (backward compat; what validator/viz/status read).
+- `propertiesList[key]` — ordered array of every value for that key (length-1 for single-occurrence keys; full list for repeated ones).
+
+```retro
+guarantee duration {
+  constraint: min_seconds = 118
+  constraint: max_seconds = 130
+}
+```
+
+`retro ast --json` merges repeated `constraint:` lines into one `constraints: { min_seconds, max_seconds }` object. Inner-field collisions (two `constraint: min_seconds = X` lines) resolve last-wins silently.
+
 ## `@version` blocks
 
 Module alternatives use `@version(name, status)`:

@@ -88,6 +88,12 @@ export interface ImportDeclaration {
 export interface HeaderBlock {
   type: 'HeaderBlock';
   properties: Record<string, PropertyValue>;
+  // Ordered list of every value seen for each key. For single-occurrence
+  // keys this is a length-1 array whose only element equals `properties[key]`.
+  // For repeated keys (e.g. multiple `constraint:` lines in a guarantee)
+  // this preserves every value in source order — while `properties` keeps
+  // last-wins for backward compat with existing single-value consumers.
+  propertiesList: Record<string, PropertyValue[]>;
   annotations: Annotation[];
   location: Location;
 }
@@ -129,6 +135,10 @@ export interface Guarantee {
   type: 'Guarantee';
   name: string;
   properties: Record<string, PropertyValue>;
+  /** See `HeaderBlock.propertiesList` — ordered per-key value list,
+   *  length-1 for single-occurrence keys, full list for repeated keys
+   *  (e.g. multiple `constraint:` lines). */
+  propertiesList: Record<string, PropertyValue[]>;
   annotations: Annotation[];
   location: Location;
 }
@@ -137,6 +147,8 @@ export interface Behavior {
   type: 'Behavior';
   name: string;
   properties: Record<string, PropertyValue>;
+  /** Ordered per-key value list. See `Guarantee.propertiesList`. */
+  propertiesList: Record<string, PropertyValue[]>;
   annotations: Annotation[];
   location: Location;
 }
@@ -152,6 +164,8 @@ export interface ModuleDeclaration {
   type: 'ModuleDeclaration';
   name: string;
   properties: Record<string, PropertyValue>;
+  /** Ordered per-key value list. See `Guarantee.propertiesList`. */
+  propertiesList: Record<string, PropertyValue[]>;
   versions: VersionBlock[];
   annotations: Annotation[];
   location: Location;
@@ -163,6 +177,8 @@ export interface VersionBlock {
   status: 'active' | 'dormant';
   reason: string | null;
   properties: Record<string, PropertyValue>;
+  /** Ordered per-key value list. See `Guarantee.propertiesList`. */
+  propertiesList: Record<string, PropertyValue[]>;
   location: Location;
 }
 

@@ -255,10 +255,10 @@ export class Parser {
     this.expect(TokenType.LeftBrace);
     this.skipNewlines();
 
-    const { properties, annotations } = this.parsePropertiesAndAnnotations();
+    const { properties, propertiesList, annotations } = this.parsePropertiesAndAnnotations();
 
     this.expect(TokenType.RightBrace);
-    return { type: 'HeaderBlock', properties, annotations, location };
+    return { type: 'HeaderBlock', properties, propertiesList, annotations, location };
   }
 
   // ── @import ────────────────────────────────────────────
@@ -416,10 +416,10 @@ export class Parser {
     this.expect(TokenType.LeftBrace);
     this.skipNewlines();
 
-    const { properties, annotations } = this.parsePropertiesAndAnnotations();
+    const { properties, propertiesList, annotations } = this.parsePropertiesAndAnnotations();
 
     this.expect(TokenType.RightBrace);
-    return { type: 'Guarantee', name, properties, annotations, location };
+    return { type: 'Guarantee', name, properties, propertiesList, annotations, location };
   }
 
   private parseBehavior(): Behavior {
@@ -430,10 +430,10 @@ export class Parser {
     this.expect(TokenType.LeftBrace);
     this.skipNewlines();
 
-    const { properties, annotations } = this.parsePropertiesAndAnnotations();
+    const { properties, propertiesList, annotations } = this.parsePropertiesAndAnnotations();
 
     this.expect(TokenType.RightBrace);
-    return { type: 'Behavior', name, properties, annotations, location };
+    return { type: 'Behavior', name, properties, propertiesList, annotations, location };
   }
 
   // ── @shape ─────────────────────────────────────────────
@@ -467,6 +467,7 @@ export class Parser {
     this.skipNewlines();
 
     const properties: Record<string, PropertyValue> = {};
+    const propertiesList: Record<string, PropertyValue[]> = {};
     const versions: VersionBlock[] = [];
     const annotations: Annotation[] = [];
 
@@ -478,7 +479,9 @@ export class Parser {
       } else if (this.check(TokenType.Identifier) && this.peek(1).type === TokenType.Colon) {
         const key = this.advance().value;
         this.advance(); // colon
-        properties[key] = this.parsePropertyValue();
+        const value = this.parsePropertyValue();
+        properties[key] = value;
+        (propertiesList[key] ??= []).push(value);
       } else {
         this.advance();
       }
@@ -486,7 +489,7 @@ export class Parser {
     }
 
     this.expect(TokenType.RightBrace);
-    return { type: 'ModuleDeclaration', name, properties, versions, annotations, location };
+    return { type: 'ModuleDeclaration', name, properties, propertiesList, versions, annotations, location };
   }
 
   private parseVersionBlock(): VersionBlock {
@@ -515,11 +518,14 @@ export class Parser {
     this.skipNewlines();
 
     const properties: Record<string, PropertyValue> = {};
+    const propertiesList: Record<string, PropertyValue[]> = {};
     while (!this.check(TokenType.RightBrace) && !this.check(TokenType.EOF)) {
       if (this.check(TokenType.Identifier) && this.peek(1).type === TokenType.Colon) {
         const key = this.advance().value;
         this.advance(); // colon
-        properties[key] = this.parsePropertyValue();
+        const value = this.parsePropertyValue();
+        properties[key] = value;
+        (propertiesList[key] ??= []).push(value);
       } else {
         this.advance();
       }
@@ -527,7 +533,7 @@ export class Parser {
     }
 
     this.expect(TokenType.RightBrace);
-    return { type: 'VersionBlock', name, status, reason, properties, location };
+    return { type: 'VersionBlock', name, status, reason, properties, propertiesList, location };
   }
 
   // ── @flow ──────────────────────────────────────────────
@@ -761,9 +767,19 @@ export class Parser {
 
   private parsePropertiesAndAnnotations(): {
     properties: Record<string, PropertyValue>;
+    propertiesList: Record<string, PropertyValue[]>;
     annotations: Annotation[];
   } {
+    // `properties` keeps the last-value-wins shape for backward compat —
+    // all existing consumers (validator, viz, status, tests) read this.
+    //
+    // `propertiesList` captures every value the parser saw for a key,
+    // in source order. For most keys it's length-1; for repeated keys
+    // (e.g. multiple `constraint:` lines in a @future guarantee) it's
+    // the full ordered list. Consumers that need the full set read
+    // from here — otherwise the last-wins view is fine.
     const properties: Record<string, PropertyValue> = {};
+    const propertiesList: Record<string, PropertyValue[]> = {};
     const annotations: Annotation[] = [];
 
     while (!this.check(TokenType.RightBrace) && !this.check(TokenType.EOF)) {
@@ -772,14 +788,16 @@ export class Parser {
       } else if (this.check(TokenType.Identifier) && this.peek(1).type === TokenType.Colon) {
         const key = this.advance().value;
         this.advance(); // colon
-        properties[key] = this.parsePropertyValue();
+        const value = this.parsePropertyValue();
+        properties[key] = value;
+        (propertiesList[key] ??= []).push(value);
       } else {
         this.advance();
       }
       this.skipNewlines();
     }
 
-    return { properties, annotations };
+    return { properties, propertiesList, annotations };
   }
 
   private parsePropertyValue(): PropertyValue {

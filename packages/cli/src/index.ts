@@ -8,6 +8,7 @@ import { emitCommand } from './commands/emit.js';
 import { deltaCommand } from './commands/delta.js';
 import { versionsCommand } from './commands/versions.js';
 import { vizCommand } from './commands/viz.js';
+import { astCommand } from './commands/ast.js';
 
 const program = new Command();
 
@@ -23,5 +24,6 @@ program.addCommand(emitCommand());
 program.addCommand(deltaCommand());
 program.addCommand(versionsCommand());
 program.addCommand(vizCommand());
+program.addCommand(astCommand());
 
 program.parse();

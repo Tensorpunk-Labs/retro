@@ -28,6 +28,41 @@ system MyApp {
         kind: 'raw',
         value: 'availability > 99.9',
       });
+      // propertiesList is populated in lockstep with properties — single-occurrence
+      // keys land as length-1 arrays.
+      expect(result.program.system.future?.guarantees[0].propertiesList['constraint']).toEqual([
+        { kind: 'raw', value: 'availability > 99.9' },
+      ]);
+    });
+
+    it('accumulates repeated constraint: lines in propertiesList (regression: last-wins bug)', () => {
+      // Reproduces the bug reported by a downstream extension consumer's wandering-nebula session
+      // (pkg_e503e6fbcda9491a81aac2714c445767). Before the fix, `properties`
+      // kept only the last value. The fix: `propertiesList[key]` preserves
+      // every value in source order, while `properties[key]` keeps its
+      // original last-wins shape for backward compat.
+      const source = `
+system BookingEngine {
+  @future {
+    guarantee duration {
+      description: "~123s at 125 BPM"
+      constraint: min_seconds = 118
+      constraint: max_seconds = 130
+    }
+  }
+}`;
+      const result = parse(source);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const g = result.program.system.future?.guarantees[0];
+      expect(g?.name).toBe('duration');
+      // Backward-compat: `properties` still has last-wins
+      expect(g?.properties['constraint']).toEqual({ kind: 'raw', value: 'max_seconds = 130' });
+      // Fix: `propertiesList` has both, in source order
+      expect(g?.propertiesList['constraint']).toEqual([
+        { kind: 'raw', value: 'min_seconds = 118' },
+        { kind: 'raw', value: 'max_seconds = 130' },
+      ]);
     });
 
     it('parses a behavior declaration', () => {
